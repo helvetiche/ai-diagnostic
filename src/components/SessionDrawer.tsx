@@ -104,8 +104,8 @@ export function SessionDrawer({
         className={cn(
           "absolute inset-y-0 right-0 flex w-full max-w-[380px] flex-col border-l border-border bg-surface shadow-card ease-soft",
           open
-            ? "animate-in fade-in slide-in-from-right-full duration-[500ms]"
-            : "animate-out fade-out slide-out-to-right-full fill-mode-forwards duration-[400ms]",
+            ? "animate-in fade-in slide-in-from-right duration-[500ms]"
+            : "animate-out fade-out slide-out-to-right fill-mode-forwards duration-[400ms]",
         )}
       >
         <div className="flex items-center justify-between gap-3 px-4 py-3">

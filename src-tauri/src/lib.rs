@@ -1,4 +1,5 @@
 mod configure;
+mod connection;
 mod llm;
 mod logs;
 mod network;
@@ -40,6 +41,7 @@ pub fn run() {
             configure::set_power_timeouts,
             configure::get_fast_startup,
             configure::set_fast_startup,
+            connection::ping_host,
             resources::resource_history,
             resources::get_processes,
             resources::set_resource_streaming,

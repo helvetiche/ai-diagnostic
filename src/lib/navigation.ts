@@ -3,6 +3,7 @@ import {
   DevicesIcon,
   FileTextIcon,
   GaugeIcon,
+  PlugsConnectedIcon,
   PowerIcon,
   RowsIcon,
   ShieldWarningIcon,
@@ -10,7 +11,15 @@ import {
 } from "@phosphor-icons/react";
 
 export type ScreenId =
-  "overview" | "power" | "processes" | "configure" | "logs" | "reliability" | "events" | "devices";
+  | "overview"
+  | "processes"
+  | "connection"
+  | "logs"
+  | "power"
+  | "reliability"
+  | "events"
+  | "devices"
+  | "configure";
 
 export type NavChild = {
   id: ScreenId;
@@ -28,13 +37,14 @@ export type NavItem = {
 
 export const NAV_ITEMS: NavItem[] = [
   { id: "overview", label: "Overview", icon: GaugeIcon },
-  { id: "power", label: "Power Logs", icon: PowerIcon },
   { id: "processes", label: "Processes", icon: RowsIcon },
+  { id: "connection", label: "Connection", icon: PlugsConnectedIcon },
   {
     id: "logs",
     label: "Logs",
     icon: FileTextIcon,
     children: [
+      { id: "power", label: "Power Logs", icon: PowerIcon },
       { id: "reliability", label: "Reliability records", icon: ShieldWarningIcon },
       { id: "events", label: "Event timeline", icon: ClockIcon },
       { id: "devices", label: "Device with problems", icon: DevicesIcon },

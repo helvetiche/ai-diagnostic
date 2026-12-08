@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { ThermalSample } from "@/types/thermal";
@@ -9,6 +9,12 @@ const HISTORY_LIMIT = 300;
 const GAP_MS = 10_000;
 
 export type ThermalStreamStatus = "loading" | "live" | "error";
+
+type ThermalStreamState = {
+  samples: ThermalSample[];
+  status: ThermalStreamStatus;
+  error: string | null;
+};
 
 function trimTrailingRun(samples: ThermalSample[]): ThermalSample[] {
   let start = 0;
@@ -47,72 +53,88 @@ function mergeSamples(history: ThermalSample[], live: ThermalSample[]): ThermalS
   );
 }
 
-export function useThermalStream() {
-  const cachedSamples = preloadCache.thermalSamples;
-  const [samples, setSamples] = useState<ThermalSample[]>(() => cachedSamples ?? []);
-  const [status, setStatus] = useState<ThermalStreamStatus>(() =>
-    cachedSamples && cachedSamples.length > 0 ? "live" : "loading",
-  );
-  const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
+/*
+ * The samples live in a module-level store instead of component state so
+ * switching screens never stops the event listener or drops the history.
+ */
+let state: ThermalStreamState | null = null;
+const listeners = new Set<() => void>();
+let connection: Promise<void> | null = null;
+let unlisten: (() => void) | undefined;
 
-  useEffect(() => {
-    let cancelled = false;
-    let unlisten: (() => void) | undefined;
-
-    async function start() {
-      if (!(preloadCache.thermalSamples && preloadCache.thermalSamples.length > 0)) {
-        setStatus("loading");
-      }
-      setError(null);
-
-      try {
-        const stopListening = await listen<ThermalSample>("thermal:sample", (event) => {
-          setSamples((previous) => appendSample(previous, event.payload));
-        });
-
-        if (cancelled) {
-          stopListening();
-          return;
-        }
-
-        unlisten = stopListening;
-
-        const history = await invoke<ThermalSample[]>("thermal_history");
-
-        if (cancelled) {
-          return;
-        }
-
-        setSamples((previous) => mergeSamples(history, previous));
-        setStatus("live");
-      } catch (error_) {
-        if (cancelled) {
-          return;
-        }
-
-        setStatus("error");
-        setError(error_ instanceof Error ? error_.message : String(error_));
-      }
-    }
-
-    void start();
-
-    return () => {
-      cancelled = true;
-      unlisten?.();
+function currentState(): ThermalStreamState {
+  if (!state) {
+    const cached = preloadCache.thermalSamples ?? [];
+    state = {
+      samples: cached,
+      status: cached.length > 0 ? "live" : "loading",
+      error: null,
     };
-  }, [attempt]);
+  }
+  return state;
+}
+
+function setState(patch: Partial<ThermalStreamState>) {
+  state = { ...currentState(), ...patch };
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+function getSnapshot(): ThermalStreamState {
+  return currentState();
+}
+
+function connect(): Promise<void> {
+  connection ??= (async () => {
+    setState({ error: null });
+
+    try {
+      if (!unlisten) {
+        unlisten = await listen<ThermalSample>("thermal:sample", (event) => {
+          setState({ samples: appendSample(currentState().samples, event.payload) });
+        });
+      }
+
+      const history = await invoke<ThermalSample[]>("thermal_history");
+      setState({
+        samples: mergeSamples(history, currentState().samples),
+        status: "live",
+      });
+    } catch (error) {
+      setState({
+        status: "error",
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      connection = null;
+    }
+  })();
+
+  return connection;
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  void connect();
+
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function useThermalStream() {
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot);
 
   return {
-    samples,
-    status,
-    error,
+    samples: snapshot.samples,
+    status: snapshot.status,
+    error: snapshot.error,
     retry: () => {
-      setAttempt((current) => current + 1);
+      void connect();
     },
     reset: () => {
-      setSamples([]);
+      setState({ samples: [] });
     },
   };
 }

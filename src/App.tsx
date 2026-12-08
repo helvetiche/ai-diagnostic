@@ -11,6 +11,9 @@ import type { ScreenId } from "./lib/navigation";
 const Configure = lazy(() =>
   import("./screens/Configure").then((module) => ({ default: module.Configure })),
 );
+const Connection = lazy(() =>
+  import("./screens/Connection").then((module) => ({ default: module.Connection })),
+);
 const Logs = lazy(() => import("./screens/Logs").then((module) => ({ default: module.Logs })));
 const Power = lazy(() => import("./screens/Power").then((module) => ({ default: module.Power })));
 const Processes = lazy(() =>
@@ -39,6 +42,9 @@ function ScreenContent({ screen }: { screen: ScreenId }) {
   }
   if (screen === "processes") {
     return <Processes />;
+  }
+  if (screen === "connection") {
+    return <Connection />;
   }
   return <Configure />;
 }

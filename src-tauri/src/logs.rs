@@ -781,13 +781,23 @@ if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based S
 if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') { $pendingReboot = $true }
 $uac = $null
 try { $uac = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name EnableLUA -ErrorAction SilentlyContinue).EnableLUA } catch { }
+function Convert-ToScanAgeDays($value) {
+  if ($null -eq $value) { return $null }
+  if ($value -is [timespan]) { $days = [math]::Floor($value.TotalDays) }
+  else { try { $days = [uint64]$value } catch { return $null } }
+  # Defender reports 0xFFFFFFFF when the scan has never run.
+  if ($days -lt 0 -or $days -ge 4294967295) { return $null }
+  return [int64]$days
+}
+$quickScanAge = Convert-ToScanAgeDays $def.QuickScanAge
+$fullScanAge = Convert-ToScanAgeDays $def.FullScanAge
 $result.security = [ordered]@{
   defenderRealtime = if ($def) { [bool]$def.RealTimeProtectionEnabled } else { $null }
   defenderAntivirus = if ($def) { [bool]$def.AntivirusEnabled } else { $null }
   defenderAntispyware = if ($def) { [bool]$def.AntispywareEnabled } else { $null }
   defenderSignatureLastUpdated = if ($def -and $def.AntivirusSignatureLastUpdated) { $def.AntivirusSignatureLastUpdated.ToString('o') } else { $null }
-  defenderQuickScanAge = if ($def) { [int]$def.QuickScanAge } else { $null }
-  defenderFullScanAge = if ($def) { [int]$def.FullScanAge } else { $null }
+  defenderQuickScanAge = $quickScanAge
+  defenderFullScanAge = $fullScanAge
   firewallProfiles = @($fw | ForEach-Object { [ordered]@{ name = $_.Name; enabled = [bool]$_.Enabled } })
   bitlocker = @($bl | ForEach-Object { [ordered]@{ volume = $_.MountPoint; protectionStatus = [int]$_.ProtectionStatus; encryptionPercent = [int]$_.EncryptionPercentage; volumeStatus = [int]$_.VolumeStatus } })
   secureBoot = if ($secureBoot -ne $null) { [bool]$secureBoot } else { $null }

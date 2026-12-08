@@ -787,8 +787,8 @@ function PowerDrawer({
         className={cn(
           "fixed inset-y-0 right-0 z-50 h-screen w-1/2 overflow-x-hidden overflow-y-auto overscroll-contain border-l border-border bg-surface p-6 shadow-card duration-240",
           closing
-            ? "animate-out fade-out slide-out-to-right-full"
-            : "animate-in fade-in slide-in-from-right-full",
+            ? "animate-out fade-out slide-out-to-right"
+            : "animate-in fade-in slide-in-from-right",
         )}
       >
         <div className="flex items-center justify-between gap-3">

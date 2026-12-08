@@ -259,7 +259,16 @@ function DevicesSection({
   const [page, setPage] = useState(0);
 
   if (snapshot.deviceProblems.length === 0) {
-    return null;
+    return (
+      <section ref={sectionRef} className="flex flex-col gap-3">
+        <h2 className="text-[13px] font-medium text-foreground">Devices with problems</h2>
+        <div className="border border-border p-4 text-[11px] text-muted-foreground">
+          {snapshot.logError
+            ? "Device information could not be read. Refresh to try again."
+            : "No devices with problems detected."}
+        </div>
+      </section>
+    );
   }
 
   return (
@@ -418,8 +427,8 @@ function ReliabilityDrawer({
         className={cn(
           "fixed inset-y-0 right-0 z-50 h-screen w-1/2 overflow-x-hidden overflow-y-auto overscroll-contain border-l border-border bg-surface p-6 shadow-card duration-240",
           closing
-            ? "animate-out fade-out slide-out-to-right-full"
-            : "animate-in fade-in slide-in-from-right-full",
+            ? "animate-out fade-out slide-out-to-right"
+            : "animate-in fade-in slide-in-from-right",
         )}
       >
         <div className="flex items-center justify-between gap-3">

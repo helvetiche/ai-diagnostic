@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { ResourceSample } from "@/types/resources";
@@ -9,6 +9,12 @@ const HISTORY_LIMIT = 120;
 const GAP_MS = 5000;
 
 export type ResourceStreamStatus = "loading" | "live" | "paused" | "error";
+
+type ResourceStreamState = {
+  samples: ResourceSample[];
+  status: ResourceStreamStatus;
+  error: string | null;
+};
 
 function trimTrailingRun(samples: ResourceSample[]): ResourceSample[] {
   let start = 0;
@@ -35,69 +41,97 @@ function appendSample(samples: ResourceSample[], sample: ResourceSample): Resour
   return next.length > HISTORY_LIMIT ? next.slice(next.length - HISTORY_LIMIT) : next;
 }
 
-export function useResourceStream() {
-  const cachedSamples = preloadCache.resourceSamples;
-  const [samples, setSamples] = useState<ResourceSample[]>(() => cachedSamples ?? []);
-  const [status, setStatus] = useState<ResourceStreamStatus>(() =>
-    cachedSamples && cachedSamples.length > 0 ? "live" : "loading",
+function mergeSamples(history: ResourceSample[], live: ResourceSample[]): ResourceSample[] {
+  const byTime = new Map<number, ResourceSample>();
+
+  for (const sample of [...history, ...live]) {
+    byTime.set(sample.sampledAt, sample);
+  }
+
+  return trimTrailingRun(
+    [...byTime.values()].sort((left, right) => left.sampledAt - right.sampledAt),
   );
-  const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
+}
 
-  useEffect(() => {
-    let cancelled = false;
-    let unlisten: (() => void) | undefined;
+/*
+ * The samples live in a module-level store instead of component state so
+ * switching screens never stops the event listener or drops the history.
+ */
+let state: ResourceStreamState | null = null;
+const listeners = new Set<() => void>();
+let connection: Promise<void> | null = null;
+let unlisten: (() => void) | undefined;
 
-    async function start() {
-      if (!(preloadCache.resourceSamples && preloadCache.resourceSamples.length > 0)) {
-        setStatus("loading");
-      }
-      setError(null);
-
-      try {
-        const stopListening = await listen<ResourceSample>("resource:sample", (event) => {
-          setSamples((previous) => appendSample(previous, event.payload));
-        });
-
-        if (cancelled) {
-          stopListening();
-          return;
-        }
-
-        unlisten = stopListening;
-
-        const history = await invoke<ResourceSample[]>("resource_history");
-
-        if (cancelled) {
-          return;
-        }
-
-        setSamples((previous) => trimTrailingRun([...history, ...previous]));
-        setStatus("live");
-      } catch (error_) {
-        if (cancelled) {
-          return;
-        }
-
-        setStatus("error");
-        setError(error_ instanceof Error ? error_.message : String(error_));
-      }
-    }
-
-    void start();
-
-    return () => {
-      cancelled = true;
-      unlisten?.();
+function currentState(): ResourceStreamState {
+  if (!state) {
+    const cached = preloadCache.resourceSamples ?? [];
+    state = {
+      samples: cached,
+      status: cached.length > 0 ? "live" : "loading",
+      error: null,
     };
-  }, [attempt]);
+  }
+  return state;
+}
+
+function setState(patch: Partial<ResourceStreamState>) {
+  state = { ...currentState(), ...patch };
+  for (const listener of listeners) {
+    listener();
+  }
+}
+
+function getSnapshot(): ResourceStreamState {
+  return currentState();
+}
+
+function connect(): Promise<void> {
+  connection ??= (async () => {
+    setState({ error: null });
+
+    try {
+      if (!unlisten) {
+        unlisten = await listen<ResourceSample>("resource:sample", (event) => {
+          setState({ samples: appendSample(currentState().samples, event.payload) });
+        });
+      }
+
+      const history = await invoke<ResourceSample[]>("resource_history");
+      setState({
+        samples: mergeSamples(history, currentState().samples),
+        status: "live",
+      });
+    } catch (error) {
+      setState({
+        status: "error",
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      connection = null;
+    }
+  })();
+
+  return connection;
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  void connect();
+
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function useResourceStream() {
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot);
 
   return {
-    samples,
-    status,
-    error,
+    samples: snapshot.samples,
+    status: snapshot.status,
+    error: snapshot.error,
     retry: () => {
-      setAttempt((current) => current + 1);
+      void connect();
     },
   };
 }
