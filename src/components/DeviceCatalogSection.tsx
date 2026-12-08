@@ -6,11 +6,8 @@ import { AddDeviceDrawer } from "@/components/AddDeviceDrawer";
 import { DeviceCategorySelect } from "@/components/DeviceCategorySelect";
 import { Button } from "@/components/primitives/Button";
 import { StatusMark, type MarkTone } from "@/components/primitives/StatusMark";
-import {
-  deviceCategoryLabel,
-  mergeDeviceCatalog,
-  parseDeviceList,
-} from "@/lib/deviceCatalog";
+import { useDevicePings, type DevicePingState } from "@/hooks/useDevicePings";
+import { deviceCategoryLabel, mergeDeviceCatalog, parseDeviceList } from "@/lib/deviceCatalog";
 import { cn } from "@/lib/utils";
 import type { DeviceCatalogEntry, DeviceCategory, ParsedDeviceLine } from "@/types/device";
 
@@ -59,6 +56,48 @@ function EntryChips({ entry }: { entry: DeviceCatalogEntry }) {
   );
 }
 
+function PingStatus({ value }: { value: DevicePingState | undefined }) {
+  if (!value) {
+    return null;
+  }
+
+  if (value.state === "checking") {
+    return <StatusMark tone="muted">Checking</StatusMark>;
+  }
+
+  if (value.state === "error") {
+    return (
+      <span title={value.message}>
+        <StatusMark tone="warning" labelTone>
+          Unavailable
+        </StatusMark>
+      </span>
+    );
+  }
+
+  const { result } = value;
+
+  if (!result.reachable) {
+    return (
+      <span title={result.status}>
+        <StatusMark tone="critical" labelTone>
+          Offline
+        </StatusMark>
+      </span>
+    );
+  }
+
+  const detail = result.rttMs === null ? "Online" : `Online ${result.rttMs} ms`;
+
+  return (
+    <span title={`${result.status} · TTL ${result.ttl ?? "unknown"}`}>
+      <StatusMark tone="success" labelTone>
+        {detail}
+      </StatusMark>
+    </span>
+  );
+}
+
 export function DeviceCatalogSection() {
   const [text, setText] = useState("");
   const [catalog, setCatalog] = useState<DeviceCatalogEntry[]>([]);
@@ -70,6 +109,7 @@ export function DeviceCatalogSection() {
     () => parseDeviceList(text, catalog, pasteCategory),
     [text, catalog, pasteCategory],
   );
+  const { pings, ping } = useDevicePings();
 
   const fresh = parsed.entries.filter((item) => item.status === "new").length;
   const changed = parsed.entries.filter((item) => item.status === "changed").length;
@@ -96,8 +136,10 @@ export function DeviceCatalogSection() {
   }
 
   function apply() {
+    const ips = applicable.map((item) => item.entry.ip);
     setCatalog((current) => mergeDeviceCatalog(current, applicable.map((item) => item.entry)));
     setText("");
+    ping(ips);
   }
 
   let summary = "Paste a list, one device per line: IP - name.";
@@ -161,7 +203,9 @@ export function DeviceCatalogSection() {
           spellCheck={false}
           onChange={(event) => setText(event.target.value)}
           aria-describedby="device-list-summary"
-          placeholder={"10.10.179.40 - WF-C5790 (INKRITE OB4)\n10.10.179.41 - WF-C5790 (RODZCOM OB4)"}
+          placeholder={
+            "10.10.179.40 - WF-C5790 (INKRITE OB4)\n10.10.179.41 - WF-C5790 (RODZCOM OB4)"
+          }
           className="w-full resize-y bg-surface-muted px-3 py-2 font-mono text-[11px] leading-5 text-foreground placeholder:text-muted-foreground/70 focus:ring-2 focus:ring-ring focus:outline-none"
         />
 
@@ -265,9 +309,18 @@ export function DeviceCatalogSection() {
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <p className="text-[11px] font-medium text-foreground">Catalog</p>
-              <p className="text-[10px] text-muted-foreground">
-                {catalog.length} devices. Session only until the catalog store is wired.
-              </p>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => ping(catalog.map((entry) => entry.ip))}
+                  className="text-[10px] text-muted-foreground transition-colors duration-[120ms] ease-soft hover:text-foreground"
+                >
+                  Ping all
+                </button>
+                <p className="text-[10px] text-muted-foreground">
+                  {catalog.length} devices. Session only until the catalog store is wired.
+                </p>
+              </div>
             </div>
             <div className="border border-border-subtle">
               {catalog.map((entry) => (
@@ -278,6 +331,7 @@ export function DeviceCatalogSection() {
                   <span className="font-mono text-[11px] text-foreground">{entry.ip}</span>
                   <Chip>{deviceCategoryLabel(entry.category)}</Chip>
                   <span className="min-w-0 text-[12px] text-foreground">{entry.label}</span>
+                  <PingStatus value={pings[entry.ip]} />
                   <span className="ml-auto">
                     <EntryChips entry={entry} />
                   </span>
@@ -293,10 +347,12 @@ export function DeviceCatalogSection() {
           closing={addClosing}
           onClose={closeAdd}
           existing={catalog}
-          onAdd={(entry) => setCatalog((current) => mergeDeviceCatalog(current, [entry]))}
+          onAdd={(entry) => {
+            setCatalog((current) => mergeDeviceCatalog(current, [entry]));
+            ping([entry.ip]);
+          }}
         />
       ) : null}
     </section>
   );
 }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             
