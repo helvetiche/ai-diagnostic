@@ -136,7 +136,7 @@ pub struct NetworkCollector {
 
 impl NetworkCollector {
     pub fn start() -> Option<Self> {
-        let session = format!("WindogNetwork-{}", process::id());
+        let session = format!("WIT-RCS-Network-{}", process::id());
         let session_name: Vec<u16> = session.encode_utf16().chain(std::iter::once(0)).collect();
         let mut properties = session_properties(&session_name);
         let name = PCWSTR(session_name.as_ptr());
@@ -207,7 +207,7 @@ impl NetworkCollector {
         let thread_running = running.clone();
 
         let thread = thread::Builder::new()
-            .name("windog-network-etw".to_string())
+            .name("wit-rcs-network-etw".to_string())
             .spawn(move || {
                 let _ = unsafe { ProcessTrace(&[logger_handle], None, None) };
                 thread_running.store(false, Ordering::Relaxed);

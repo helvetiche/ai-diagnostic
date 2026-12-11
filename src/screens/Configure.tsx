@@ -11,6 +11,7 @@ import {
   RocketIcon,
   ScalesIcon,
   SunIcon,
+  TimerIcon,
 } from "@phosphor-icons/react";
 import { Screen } from "@/components/layout/Screen";
 import { Button } from "@/components/primitives/Button";
@@ -19,6 +20,13 @@ import { StateView } from "@/components/primitives/StateView";
 import { invoke } from "@tauri-apps/api/core";
 import { usePowerPlans } from "@/hooks/usePowerPlans";
 import type { PowerPlan, StartupApp } from "@/types/configure";
+import {
+  PRELOAD_TASK_OPTIONS,
+  readPreloadSettings,
+  storePreloadSettings,
+  type PreloadSettings,
+  type PreloadTaskId,
+} from "@/lib/preloadSettings";
 import { cn } from "@/lib/utils";
 
 type PlanTone = "success" | "blue" | "warning" | "critical";
@@ -582,6 +590,54 @@ function StartupAppsSection({
   );
 }
 
+function StartupLoadingSection() {
+  const [settings, setSettings] = useState<PreloadSettings>(() => readPreloadSettings());
+
+  function toggle(id: PreloadTaskId) {
+    setSettings((current) => {
+      const next = { ...current, [id]: !current[id] };
+      storePreloadSettings(next);
+      return next;
+    });
+  }
+
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex items-center gap-2">
+        <TimerIcon size={14} aria-hidden="true" />
+        <h2 className="text-[13px] font-medium text-foreground">Startup loading</h2>
+      </div>
+
+      <p className="text-[11px] leading-4 text-muted-foreground">
+        Changes apply the next time the app starts. Anything turned off still loads when you open
+        the screen that needs it.
+      </p>
+
+      <div className="border border-border">
+        {PRELOAD_TASK_OPTIONS.map((option) => (
+          <label
+            key={option.id}
+            className="flex cursor-pointer items-start gap-3 border-b border-border-subtle px-4 py-3 transition-colors duration-[120ms] ease-soft last:border-b-0 hover:bg-surface-muted/50"
+          >
+            <input
+              type="checkbox"
+              checked={settings[option.id]}
+              onChange={() => toggle(option.id)}
+              className="mt-0.5 size-4 shrink-0 cursor-pointer accent-primary"
+            />
+            <span className="min-w-0">
+              <span className="block text-[12px] font-medium text-foreground">{option.label}</span>
+              <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">
+                {option.detail}
+              </span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function Configure() {
   const { plans, status, error, refresh, setActive, pendingGuid } = usePowerPlans();
   const {
@@ -600,7 +656,7 @@ export function Configure() {
   } = useConfigureState();
 
   useEffect(() => {
-    document.title = "Windog - Configure";
+    document.title = "WIT-RCS - Configure";
   }, []);
 
   if (status === "loading" && plans.length === 0) {
@@ -649,6 +705,7 @@ export function Configure() {
       />
       <UpdatesSection paused={updatesPaused} onToggle={toggleUpdates} />
       <StartupAppsSection apps={startupApps} error={startupError} onToggle={toggleStartupApp} />
+      <StartupLoadingSection />
     </Screen>
   );
 }

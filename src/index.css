@@ -72,6 +72,8 @@
 }
 
 :root {
+  --sidebar-width: 228px;
+
   --radius: 0rem;
   --radius-panel-value: 0px;
   --radius-control-value: 0px;
@@ -362,9 +364,23 @@
   }
 }
 
-/* A faint accent wash gives the frosted layers something to carry. */
+/*
+ * The accent wash is a fixed layer rather than `background-attachment: fixed`.
+ * The fixed attachment repainted both gradients on every scroll frame, which
+ * showed up as stutter. A fixed pseudo-element gets its own cached layer.
+ */
 .app-canvas {
+  position: relative;
+  isolation: isolate;
   background-color: var(--background);
+}
+
+.app-canvas::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background-image:
     radial-gradient(
       1100px 640px at 12% -12%,
@@ -377,10 +393,9 @@
       transparent 58%
     );
   background-repeat: no-repeat;
-  background-attachment: fixed;
 }
 
-.dark .app-canvas {
+.dark .app-canvas::before {
   background-image:
     radial-gradient(
       1200px 700px at 10% -18%,
@@ -396,7 +411,7 @@
 
 .glass,
 .glass-panel,
-.glass-bar {
+.glass-rail {
   -webkit-backdrop-filter: blur(28px) saturate(170%);
   backdrop-filter: blur(28px) saturate(170%);
   background: var(--glass);
@@ -416,9 +431,11 @@
     inset 0 1px 0 var(--glass-highlight);
 }
 
-.glass-bar {
-  border-bottom: 1px solid var(--glass-border);
-  box-shadow: inset 0 1px 0 var(--glass-highlight);
+.glass-rail {
+  border-right: 1px solid var(--glass-border);
+  box-shadow:
+    inset -1px 0 0 var(--glass-highlight),
+    var(--elevation-glass);
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -427,7 +444,7 @@
     background: var(--surface-raised);
   }
 
-  .glass-bar {
+  .glass-rail {
     background: var(--surface);
   }
 }
@@ -435,7 +452,7 @@
 @media (prefers-reduced-transparency: reduce) {
   .glass,
   .glass-panel,
-  .glass-bar {
+  .glass-rail {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     background: var(--surface-raised);

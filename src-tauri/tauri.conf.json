@@ -1,8 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "windog-ai",
+  "productName": "Windows Internal Troubleshooter (WIT-RCS)",
+  "mainBinaryName": "WIT-RCS",
   "version": "0.1.0",
-  "identifier": "com.windog.ai",
+  "identifier": "com.witrcs.app",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -12,13 +13,13 @@
   "app": {
     "windows": [
       {
-        "title": "windog-ai",
-        "width": 960,
-        "height": 540,
-        "minWidth": 480,
-        "minHeight": 360,
-        "resizable": false,
-        "maximizable": false,
+        "title": "Windows Internal Troubleshooter (WIT-RCS)",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 1024,
+        "minHeight": 640,
+        "resizable": true,
+        "maximizable": true,
         "center": true
       }
     ],

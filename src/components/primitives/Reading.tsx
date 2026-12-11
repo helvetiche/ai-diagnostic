@@ -21,7 +21,7 @@ export function Reading({
   status?: ReactNode;
   icon?: ReactNode;
   size?: "default" | "compact" | "hero";
-  tone?: "default" | "warning" | "critical";
+  tone?: "default" | "success" | "warning" | "critical";
   className?: string;
 }) {
   return (
@@ -48,6 +48,7 @@ export function Reading({
                 : "text-[30px] leading-none",
             tone === "warning" && "text-warning",
             tone === "critical" && "text-critical",
+            tone === "success" && "text-success",
             tone === "default" && "text-foreground",
           )}
         >

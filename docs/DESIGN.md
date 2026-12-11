@@ -1,4 +1,4 @@
-# Windog design direction
+# WIT-RCS design direction
 
 Status: active. Applies to every screen and every component.
 
@@ -15,7 +15,7 @@ is reserved for real severity, so red keeps its meaning.
 
 1. **Findings lead.** Values and evidence are the content. Remove copy that does not change
    how a reading is interpreted.
-2. **Quiet chrome.** The top rail and hero summaries recede. Data tables and charts stay
+2. **Quiet chrome.** The sidebar and hero summaries recede. Data tables and charts stay
    solid and legible.
 3. **One accent.** Steel is the default. Jade, Clay, and Plum are alternate accents. Status
    colors never change with the accent.
@@ -129,7 +129,7 @@ Three roles, no more:
 
 | Class         | Where                                                           |
 | ------------- | --------------------------------------------------------------- |
-| `glass-bar`   | The 52px sticky top rail. Content scrolls under it.             |
+| `glass-rail`  | The fixed left sidebar. Content scrolls beside it.               |
 | `glass-panel` | Hero summary surfaces: Thermals CPU, Power uptime.              |
 | `glass`       | Floating layers: theme popover, process filters, chart tooltip. |
 
@@ -178,7 +178,7 @@ Phosphor is the only icon set: `@phosphor-icons/react`. No Lucide, Heroicons, em
 Unicode arrows.
 
 - Default weight: `regular`.
-- Sizes: 14 for controls, 15 for navigation, 18 for the theme control.
+- Sizes: 14 for controls, 16 for navigation, 18 for the theme control.
 - Decorative icons get `aria-hidden="true"`.
 - Icon-only buttons need an accessible name.
 - Use a glyph for direction or actions (sort, copy, refresh, open). A status dot is not an
@@ -249,16 +249,22 @@ The page is mostly flat. Depth comes from the glass and one soft shadow.
 
 ## Layout
 
-- A 52px sticky top rail holds the wordmark, four destinations, the appearance control, and
-  one live CPU quick stat. There is no sidebar.
-- The quick stat is a thin segmented load bar using the load scale: green under 20%,
-  yellow under 40%, orange under 60%, red under 80%, purple at 80% and above. The
-  percentage uses the same band color, and the bar animates over 500ms.
-- The quick stat stays visible at every supported window width. Below 640px it narrows and
-  drops the `CPU` label, and the destinations become icon-only with their labels kept for
-  assistive tech and native tooltips.
-- The rail and screen content share a max width of 1080px, so chrome aligns with content.
-- Destinations: Overview, Thermals, Power, Processes. Do not add empty pending screens.
+- A 228px fixed sidebar holds the wordmark, Ask AI, the destinations, and live shell stats. The
+  screen content scrolls in its own column to the right of it.
+- All sidebar text uses the mono stack in uppercase, matching the technical chrome voice. Body
+  copy and headings inside screens stay in Manrope.
+- The shell stats sit in a bordered 2x2 grid in the sidebar footer: CPU and GPU on the first
+  row, memory and network on the second.
+- CPU, GPU, and memory use the segmented load meter with band-colored percentages. Network
+  keeps download and upload throughput because it has no utilization figure.
+- Log destinations nest under a collapsible `Logs` group. The group opens by default and
+  reopens whenever one of its children becomes active.
+- The content column caps at 1440px so wide windows gain reading room without stretching
+  tables across the full monitor.
+- The window opens at 1280x800 and is resizable and maximizable, with a 1024x640 minimum.
+- Destinations: Overview, Processes, Services, Connection, Logs (Power logs, Reliability
+  records, Event timeline, Device with problems), Configure. Do not add empty pending
+  screens.
 - Each screen uses one `PageHeader`, then flat sections. The main scroll container resets to
   the top when the destination changes.
 - Overview vitals sit in a transparent 4-column grid with a 1px `border` frame and
@@ -339,12 +345,13 @@ shadcn/ui supplies accessible primitives. It does not supply the look.
 
 - **Cool graphite:** the previous warm paper base fought the status palette. A cool neutral
   scale reads as a system tool and keeps the accent calm.
-- **Top rail, no sidebar:** diagnostics are wide, not navigation-heavy. A 52px rail returns
-  horizontal room to charts and tables and avoids the default dashboard shell. The old
-  sidebar load bars return as one color-coded CPU quick stat at the right edge.
+- **Left sidebar:** diagnostics are wide, but the destination set outgrew a 40px rail. A
+  228px sidebar keeps every label visible, gives nested log views room, and recovers the
+  vertical space a second row of chrome would cost. The window opens wider and resizable so
+  the content column can grow to 1440px.
 - **One accent, four themes:** Steel is the default; Jade, Clay, and Plum change the accent
   only. The neutral scale and status colors stay fixed.
-- **Frosted glass, three roles:** the top rail, hero summaries, and floating layers. Data
+- **Frosted glass, three roles:** the sidebar, hero summaries, and floating layers. Data
   surfaces stay solid so the glass never hurts legibility.
 - **Square edges:** the 16/10/6 radius system read as soft and generic. Zeroing the three
   radius tokens keeps panels aligned to the hairline grid and makes the tool feel precise.
@@ -369,13 +376,15 @@ shadcn/ui supplies accessible primitives. It does not supply the look.
 - `src/index.css`: color, glass, type, radius, shadow, canvas, and motion tokens.
 - `src/theme/`: theme modes, four accents, storage, and the boot script in `index.html`.
 - `index.html`: flash-free theme boot before React renders.
-- `src/components/layout/TopBar.tsx`: sticky glass rail, CPU quick stat, and appearance
-  control.
+- `src/components/layout/Sidebar.tsx`: fixed glass sidebar, grouped destinations, shell
+  stats.
 - `src/components/layout/Screen.tsx`: page width and `PageHeader`.
 - `src/components/primitives/`: Button, Panel, Meter, Reading, RollingValue, StatusMark,
   StateView, Disclosure.
 - `src/components/ResourceChart.tsx` and `Sparkline.tsx`: chromeless data graphics.
-- `src/lib/navigation.ts`: the four destinations and Phosphor icons.
+- `src/lib/navigation.ts`: the destinations and Phosphor icons.
+- `src/lib/preloadSettings.ts`: persisted startup-loading choices and their copy.
 - `src/lib/loadLevel.ts`: load tone thresholds and classes.
-- `src/screens/`: Overview, Thermals, Power, Processes.
+- `src/screens/`: Overview, Thermals, Power, Processes, Services.
+- `src-tauri/src/services.rs`: Windows service inventory through `Win32_Service`.
 - `src/hooks/`: Tauri event streams and data shapes.

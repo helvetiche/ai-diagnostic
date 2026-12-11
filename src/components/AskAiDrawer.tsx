@@ -29,7 +29,14 @@ import { SessionDrawer } from "@/components/SessionDrawer";
 import { Button } from "@/components/primitives/Button";
 import { requestChatReply, type ChatTurn } from "@/lib/aiChat";
 import { saveConversationMarkdown } from "@/lib/aiMarkdown";
-import { useOpenRouterConfig, type OpenRouterConfig } from "@/lib/openRouterConfig";
+import {
+  activeProvider,
+  AI_PROVIDERS,
+  updateActiveProvider,
+  useAiConfig,
+  type AiConfig,
+  type AiModel,
+} from "@/lib/aiConfig";
 import { cn } from "@/lib/utils";
 import type { AiConversation, AiMessage } from "@/types/aiChat";
 
@@ -228,7 +235,7 @@ function useChatSubmit({
   setError,
   setSending,
 }: {
-  config: OpenRouterConfig;
+  config: AiConfig;
   messages: AiMessage[];
   sending: boolean;
   getActiveConversationId: () => string | null;
@@ -271,6 +278,7 @@ function useChatSubmit({
 
     const title = messages.length === 0 ? toTopicTitle(text) : null;
     const targetConversationId = getActiveConversationId();
+    const requestedModel = activeProvider(config).model;
 
     if (title && targetConversationId) {
       setConversations((prev) =>
@@ -282,7 +290,11 @@ function useChatSubmit({
 
     try {
       const reply = await withTimeout(
-        requestChatReply(config, [...history, { role: "user", content: text }]),
+        requestChatReply(
+          config,
+          [...history, { role: "user", content: text }],
+          targetConversationId ?? undefined,
+        ),
         "AI request",
         AI_REQUEST_TIMEOUT_MS,
       );
@@ -297,7 +309,7 @@ function useChatSubmit({
         conversationId: targetConversationId ?? "local",
         role: "assistant",
         content,
-        model: config.model,
+        model: requestedModel,
         tokens: null,
         createdAt: Date.now(),
       };
@@ -585,16 +597,18 @@ function ModelListbox({
   onClose,
   onOpenSettings,
 }: {
-  config: OpenRouterConfig;
-  setConfig: (next: OpenRouterConfig) => void;
+  config: AiConfig;
+  setConfig: (next: AiConfig) => void;
   modelFilter: string;
   setModelFilter: Dispatch<SetStateAction<string>>;
-  filteredModels: OpenRouterConfig["models"];
+  filteredModels: AiModel[];
   inputRef: RefObject<HTMLInputElement | null>;
   onClose: () => void;
   onOpenSettings: () => void;
 }) {
   const searchRef = useRef<HTMLInputElement>(null);
+  const settings = activeProvider(config);
+  const provider = AI_PROVIDERS[config.provider];
 
   useEffect(() => {
     searchRef.current?.focus();
@@ -632,9 +646,9 @@ function ModelListbox({
               key={model.id}
               type="button"
               role="option"
-              aria-selected={model.id === config.model}
+              aria-selected={model.id === settings.model}
               onClick={() => {
-                setConfig({ ...config, model: model.id });
+                setConfig(updateActiveProvider(config, { model: model.id }));
                 onClose();
                 inputRef.current?.focus();
               }}
@@ -646,7 +660,7 @@ function ModelListbox({
               {model.free ? (
                 <span className="shrink-0 font-mono text-[8px] text-success">FREE</span>
               ) : null}
-              {model.id === config.model ? (
+              {model.id === settings.model ? (
                 <CheckIcon size={11} className="shrink-0 text-primary" aria-hidden="true" />
               ) : null}
             </button>
@@ -662,7 +676,7 @@ function ModelListbox({
         className="mt-1 flex w-full items-center gap-2 px-2 py-1.5 text-left font-mono text-[10px] text-muted-foreground transition-colors duration-[120ms] ease-soft hover:bg-surface-muted hover:text-foreground"
       >
         <GearIcon size={11} className="shrink-0" aria-hidden="true" />
-        Configure OpenRouter…
+        Configure {provider.label}…
       </button>
     </div>
   );
@@ -676,8 +690,8 @@ function ModelPicker({
   setModelOpen,
   onOpenSettings,
 }: {
-  config: OpenRouterConfig;
-  setConfig: (next: OpenRouterConfig) => void;
+  config: AiConfig;
+  setConfig: (next: AiConfig) => void;
   inputRef: RefObject<HTMLInputElement | null>;
   modelOpen: boolean;
   setModelOpen: Dispatch<SetStateAction<boolean>>;
@@ -685,15 +699,17 @@ function ModelPicker({
 }) {
   const modelRef = useRef<HTMLDivElement>(null);
   const [modelFilter, setModelFilter] = useState("");
+  const settings = activeProvider(config);
 
-  const activeModel = config.models.find((model) => model.id === config.model) ?? {
-    id: config.model,
-    name: config.model,
-    free: config.model.toLowerCase().includes(":free"),
+  const activeModel: AiModel = settings.models.find((model) => model.id === settings.model) ?? {
+    id: settings.model,
+    name: settings.model,
+    free: settings.model.toLowerCase().includes(":free"),
+    temperature: true,
   };
-  const modelOptions = config.models.some((model) => model.id === config.model)
-    ? config.models
-    : [...config.models, activeModel];
+  const modelOptions = settings.models.some((model) => model.id === settings.model)
+    ? settings.models
+    : [...settings.models, activeModel];
   const filteredModels = modelOptions.filter((model) =>
     `${model.name} ${model.id}`.toLowerCase().includes(modelFilter.trim().toLowerCase()),
   );
@@ -820,7 +836,7 @@ export function AskAiDrawer({
   onOpenSettings: () => void;
   keyboardActive?: boolean;
 }) {
-  const { config, setConfig } = useOpenRouterConfig();
+  const { config, setConfig } = useAiConfig();
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [modelOpen, setModelOpen] = useState(false);
@@ -879,7 +895,7 @@ export function AskAiDrawer({
         id="ask-ai-panel"
         aria-label="Ask AI"
         open
-        className="ask-ai-panel fixed inset-x-0 top-[40px] bottom-0 z-20 m-0 flex h-auto max-h-none w-auto max-w-none flex-col border-t border-border bg-surface p-0 text-foreground shadow-card"
+        className="ask-ai-panel fixed inset-y-0 right-0 left-[var(--sidebar-width)] z-20 m-0 flex h-auto max-h-none w-auto max-w-none flex-col bg-surface p-0 text-foreground shadow-card"
       >
         <AskAiHeader
           conversations={visibleConversations}

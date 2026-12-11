@@ -3,6 +3,7 @@ import {
   DevicesIcon,
   FileTextIcon,
   GaugeIcon,
+  GearSixIcon,
   PlugsConnectedIcon,
   PowerIcon,
   RowsIcon,
@@ -13,6 +14,7 @@ import {
 export type ScreenId =
   | "overview"
   | "processes"
+  | "services"
   | "connection"
   | "logs"
   | "power"
@@ -38,6 +40,7 @@ export type NavItem = {
 export const NAV_ITEMS: NavItem[] = [
   { id: "overview", label: "Overview", icon: GaugeIcon },
   { id: "processes", label: "Processes", icon: RowsIcon },
+  { id: "services", label: "Services", icon: GearSixIcon },
   { id: "connection", label: "Connection", icon: PlugsConnectedIcon },
   {
     id: "logs",

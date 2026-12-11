@@ -6,7 +6,7 @@ import { useTheme } from "@/theme/ThemeProvider";
 import { ACCENTS, THEME_MODES } from "@/theme/theme";
 import { cn } from "@/lib/utils";
 
-export function ThemeControl() {
+export function ThemeControl({ placement = "down" }: { placement?: "down" | "up" }) {
   const { mode, accent, dark, setMode, setAccent } = useTheme();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -83,7 +83,10 @@ export function ThemeControl() {
           setOpen(false);
           triggerRef.current?.focus();
         }}
-        className="pop-enter glass absolute top-full right-0 left-auto z-50 m-0 mt-2 w-[264px] max-w-none rounded-panel p-3 outline-none"
+        className={cn(
+          "pop-enter glass absolute z-50 m-0 w-[264px] max-w-none rounded-panel p-3 outline-none",
+          placement === "up" ? "right-0 bottom-full mb-2" : "top-full right-0 mt-2",
+        )}
       >
         <p className="px-1 text-[11px] font-medium text-muted-foreground">Appearance</p>
         <div

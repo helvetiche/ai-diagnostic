@@ -6,7 +6,7 @@ export function Screen({ children, className }: { children: ReactNode; className
   return (
     <div
       className={cn(
-        "mx-auto flex w-full max-w-[1080px] flex-col gap-5 px-4 py-6 sm:px-6 sm:py-7",
+        "mx-auto flex w-full max-w-[1440px] flex-col gap-5 px-4 py-6 sm:px-6 sm:py-7",
         className,
       )}
     >

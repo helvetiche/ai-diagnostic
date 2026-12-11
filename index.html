@@ -4,11 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
-    <title>Windog</title>
+    <title>Windows Internal Troubleshooter (WIT-RCS)</title>
     <script>
       (function () {
         try {
-          const raw = localStorage.getItem("windog.theme");
+          const raw = localStorage.getItem("wit-rcs.theme");
           const saved = raw ? JSON.parse(raw) : {};
           const mode = saved.mode === "light" || saved.mode === "dark" ? saved.mode : "system";
           const accents = ["steel", "jade", "clay", "plum"];

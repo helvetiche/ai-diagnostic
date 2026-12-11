@@ -294,9 +294,21 @@ fn collect_health() -> (Option<PsLogs>, Option<String>) {
     }
 }
 
-fn run_powershell(script: &str) -> Result<String, String> {
-    let output = Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+pub(crate) fn run_powershell(script: &str) -> Result<String, String> {
+    run_powershell_with_env(script, &[])
+}
+
+/// Runs a fixed script, passing dynamic values through the environment so no
+/// user text is ever spliced into the command line.
+pub(crate) fn run_powershell_with_env(script: &str, env: &[(&str, &str)]) -> Result<String, String> {
+    let mut command = Command::new("powershell");
+    command.args(["-NoProfile", "-NonInteractive", "-Command", script]);
+
+    for (key, value) in env {
+        command.env(key, value);
+    }
+
+    let output = command
         .output()
         .map_err(|error| format!("Windows could not run PowerShell: {error}"))?;
 

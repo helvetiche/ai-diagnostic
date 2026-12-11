@@ -72,8 +72,11 @@ function Meter({
             className="h-1.5 overflow-hidden border border-border bg-surface-muted"
           >
             <div
-              className={cn("h-full transition-[width] duration-500 ease-soft", TONE_FILL[tone])}
-              style={{ width: `${fill * 100}%` }}
+              className={cn(
+                "h-full w-full origin-left transition-transform duration-500 ease-soft",
+                TONE_FILL[tone],
+              )}
+              style={{ transform: `scaleX(${fill})` }}
             />
           </div>
         );

@@ -1,4 +1,4 @@
-# windog-ai
+# Windows Internal Troubleshooter (WIT-RCS)
 
 Design direction: [docs/DESIGN.md](docs/DESIGN.md)
 

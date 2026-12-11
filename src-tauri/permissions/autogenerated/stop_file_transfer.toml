@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-stop-file-transfer"
+description = "Enables the stop_file_transfer command without any pre-configured scope."
+commands.allow = ["stop_file_transfer"]
+
+[[permission]]
+identifier = "deny-stop-file-transfer"
+description = "Denies the stop_file_transfer command without any pre-configured scope."
+commands.deny = ["stop_file_transfer"]

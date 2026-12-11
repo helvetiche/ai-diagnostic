@@ -14,6 +14,21 @@ description = "Allow pausing and resuming the resource sampler."
 commands.allow = ["set_resource_streaming"]
 
 [[permission]]
+identifier = "allow-start-service"
+description = "Allow starting a Windows service."
+commands.allow = ["start_service"]
+
+[[permission]]
+identifier = "allow-stop-service"
+description = "Allow stopping a Windows service."
+commands.allow = ["stop_service"]
+
+[[permission]]
+identifier = "allow-restart-service"
+description = "Allow restarting a Windows service."
+commands.allow = ["restart_service"]
+
+[[permission]]
 identifier = "allow-thermal-history"
 description = "Allow reading the thermal sample history."
 commands.allow = ["thermal_history"]
@@ -117,6 +132,36 @@ commands.allow = ["get_fast_startup"]
 identifier = "allow-set-fast-startup"
 description = "Allow changing the Fast Startup state."
 commands.allow = ["set_fast_startup"]
+
+[[permission]]
+identifier = "allow-start-file-transfer"
+description = "Allow starting a local file transfer session."
+commands.allow = ["start_file_transfer"]
+
+[[permission]]
+identifier = "allow-stop-file-transfer"
+description = "Allow stopping the local file transfer session."
+commands.allow = ["stop_file_transfer"]
+
+[[permission]]
+identifier = "allow-set-file-transfer-minutes"
+description = "Allow changing the active file transfer session length."
+commands.allow = ["set_file_transfer_minutes"]
+
+[[permission]]
+identifier = "allow-transfer-snapshot"
+description = "Allow reading the file transfer session and its files."
+commands.allow = ["transfer_snapshot"]
+
+[[permission]]
+identifier = "allow-add-transfer-files"
+description = "Allow adding files to the transfer outbox."
+commands.allow = ["add_transfer_files"]
+
+[[permission]]
+identifier = "allow-open-transfer-folder"
+description = "Allow opening the transfer folders in Explorer."
+commands.allow = ["open_transfer_folder"]
 
 [[permission]]
 identifier = "allow-logs-snapshot"

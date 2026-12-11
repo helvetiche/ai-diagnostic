@@ -1,11 +1,15 @@
 mod configure;
 mod connection;
+mod devices;
 mod llm;
 mod logs;
 mod network;
 mod power;
+mod printers;
 mod resources;
+mod services;
 mod thermal;
+mod transfer;
 
 use std::sync::Arc;
 
@@ -13,11 +17,16 @@ use tauri::Manager;
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let state = Arc::new(resources::ResourceState::new());
             let thermal_state = Arc::new(thermal::ThermalState::new());
+            let device_store = devices::DeviceStore::open(app.handle())
+                .map_err(|error| format!("Device store failed: {error}"))?;
             app.manage(state.clone());
             app.manage(thermal_state.clone());
+            app.manage(device_store);
+            app.manage(transfer::TransferState::default());
             resources::spawn_sampler(app.handle().clone(), state.clone());
             thermal::spawn_sampler(app.handle().clone(), thermal_state, state);
             Ok(())
@@ -42,15 +51,30 @@ pub fn run() {
             configure::get_fast_startup,
             configure::set_fast_startup,
             connection::ping_host,
+            connection::list_printers,
+            printers::list_printer_drivers,
+            printers::install_printer,
+            devices::list_devices,
+            devices::save_device_catalog,
+            transfer::start_file_transfer,
+            transfer::stop_file_transfer,
+            transfer::set_file_transfer_minutes,
+            transfer::transfer_snapshot,
+            transfer::add_transfer_files,
+            transfer::open_transfer_folder,
             resources::resource_history,
             resources::get_processes,
             resources::set_resource_streaming,
+            services::list_services,
+            services::start_service,
+            services::stop_service,
+            services::restart_service,
             logs::logs_bitlocker,
             logs::logs_snapshot,
             power::power_history,
             thermal::thermal_history,
             thermal::recheck_thermals,
-            llm::openrouter_chat,
+            llm::ai_chat,
             llm::save_markdown,
         ])
         .run(tauri::generate_context!())

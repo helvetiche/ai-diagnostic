@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-file-transfer"
+description = "Enables the start_file_transfer command without any pre-configured scope."
+commands.allow = ["start_file_transfer"]
+
+[[permission]]
+identifier = "deny-start-file-transfer"
+description = "Denies the start_file_transfer command without any pre-configured scope."
+commands.deny = ["start_file_transfer"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-transfer-snapshot"
+description = "Enables the transfer_snapshot command without any pre-configured scope."
+commands.allow = ["transfer_snapshot"]
+
+[[permission]]
+identifier = "deny-transfer-snapshot"
+description = "Denies the transfer_snapshot command without any pre-configured scope."
+commands.deny = ["transfer_snapshot"]

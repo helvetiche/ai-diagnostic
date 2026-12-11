@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ping-host"
+description = "Enables the ping_host command without any pre-configured scope."
+commands.allow = ["ping_host"]
+
+[[permission]]
+identifier = "deny-ping-host"
+description = "Denies the ping_host command without any pre-configured scope."
+commands.deny = ["ping_host"]

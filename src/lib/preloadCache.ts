@@ -1,3 +1,4 @@
+import type { DeviceCatalogEntry, PrinterScan } from "@/types/device";
 import type { LogsBitlockerVolume, LogsSnapshot } from "@/types/logs";
 import type { ResourceSample } from "@/types/resources";
 import type { ThermalSample } from "@/types/thermal";
@@ -7,10 +8,14 @@ type PreloadCache = {
   thermalSamples: ThermalSample[] | null;
   logsSnapshot: LogsSnapshot | null;
   logsBitlocker: LogsBitlockerVolume[] | null;
+  deviceCatalog: DeviceCatalogEntry[] | null;
+  printerScan: PrinterScan | null;
   setResourceSamples: (samples: ResourceSample[] | null) => void;
   setThermalSamples: (samples: ThermalSample[] | null) => void;
   setLogsSnapshot: (snapshot: LogsSnapshot | null) => void;
   setLogsBitlocker: (volumes: LogsBitlockerVolume[] | null) => void;
+  setDeviceCatalog: (entries: DeviceCatalogEntry[] | null) => void;
+  setPrinterScan: (scan: PrinterScan | null) => void;
 };
 
 const cache: {
@@ -18,11 +23,15 @@ const cache: {
   thermalSamples: ThermalSample[] | null;
   logsSnapshot: LogsSnapshot | null;
   logsBitlocker: LogsBitlockerVolume[] | null;
+  deviceCatalog: DeviceCatalogEntry[] | null;
+  printerScan: PrinterScan | null;
 } = {
   resourceSamples: null,
   thermalSamples: null,
   logsSnapshot: null,
   logsBitlocker: null,
+  deviceCatalog: null,
+  printerScan: null,
 };
 
 export const preloadCache: PreloadCache = {
@@ -38,6 +47,12 @@ export const preloadCache: PreloadCache = {
   get logsBitlocker() {
     return cache.logsBitlocker;
   },
+  get deviceCatalog() {
+    return cache.deviceCatalog;
+  },
+  get printerScan() {
+    return cache.printerScan;
+  },
   setResourceSamples(samples) {
     cache.resourceSamples = samples;
   },
@@ -49,5 +64,11 @@ export const preloadCache: PreloadCache = {
   },
   setLogsBitlocker(volumes) {
     cache.logsBitlocker = volumes;
+  },
+  setDeviceCatalog(entries) {
+    cache.deviceCatalog = entries;
+  },
+  setPrinterScan(scan) {
+    cache.printerScan = scan;
   },
 };

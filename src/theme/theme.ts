@@ -7,7 +7,7 @@ export type ThemeSettings = {
   accent: AccentId;
 };
 
-export const THEME_STORAGE_KEY = "windog.theme";
+export const THEME_STORAGE_KEY = "wit-rcs.theme";
 
 export const THEME_MODES: { id: ThemeMode; label: string }[] = [
   { id: "light", label: "Light" },

@@ -1,6 +1,6 @@
 # Logs system research
 
-Research for a new "Logs" destination in Windog: a general, on-demand view of
+Research for a new "Logs" destination in WIT-RCS: a general, on-demand view of
 everything Windows records about the machine's hardware and software health,
 safety, and stability. Windows-only, read-only, evidence-first, consistent
 with `DESIGN.md` and `BUILD.md`.

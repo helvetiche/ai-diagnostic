@@ -1,9 +1,9 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import { AskAiDrawer } from "./components/AskAiDrawer";
-import { OpenRouterDrawer } from "./components/OpenRouterDrawer";
+import { AiSettingsDrawer } from "./components/AiSettingsDrawer";
 import { PreparingDiagnostic } from "./components/PreparingDiagnostic";
-import { TopBar } from "./components/layout/TopBar";
+import { Sidebar } from "./components/layout/Sidebar";
 import { usePreload } from "./hooks/usePreload";
 import { useSamplerStreaming } from "./hooks/useSamplerStreaming";
 import type { ScreenId } from "./lib/navigation";
@@ -21,6 +21,9 @@ const Processes = lazy(() =>
 );
 const ResourceGraph = lazy(() =>
   import("./screens/ResourceGraph").then((module) => ({ default: module.ResourceGraph })),
+);
+const Services = lazy(() =>
+  import("./screens/Services").then((module) => ({ default: module.Services })),
 );
 
 const LOG_VIEWS: Partial<Record<ScreenId, "reliability" | "events" | "devices">> = {
@@ -43,6 +46,9 @@ function ScreenContent({ screen }: { screen: ScreenId }) {
   if (screen === "processes") {
     return <Processes />;
   }
+  if (screen === "services") {
+    return <Services />;
+  }
   if (screen === "connection") {
     return <Connection />;
   }
@@ -54,7 +60,7 @@ function App() {
   const [screen, setScreen] = useState<ScreenId>("overview");
   const [askAiOpen, setAskAiOpen] = useState(false);
   const [askAiSession, setAskAiSession] = useState(0);
-  const [openRouterOpen, setOpenRouterOpen] = useState(false);
+  const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
   const scrollerRef = useRef<HTMLDivElement>(null);
   useSamplerStreaming();
 
@@ -65,7 +71,7 @@ function App() {
   function handleSelect(next: ScreenId) {
     setScreen(next);
     setAskAiOpen(false);
-    setOpenRouterOpen(false);
+    setAiSettingsOpen(false);
   }
 
   function handleAskAi() {
@@ -81,7 +87,7 @@ function App() {
 
   return (
     <>
-      <div ref={scrollerRef} className="app-canvas h-full overflow-y-auto overscroll-y-none">
+      <div className="app-canvas flex h-full overflow-hidden">
         <a
           href="#main"
           className="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-50 focus:rounded-control focus:bg-surface focus:px-3 focus:py-2 focus:text-[12px] focus:font-medium focus:text-foreground focus:shadow-soft"
@@ -89,32 +95,34 @@ function App() {
           Skip to content
         </a>
 
-        <TopBar
+        <Sidebar
           active={screen}
           onSelect={handleSelect}
           onAskAi={handleAskAi}
           askAiOpen={askAiOpen}
         />
 
-        <main id="main">
-          <div key={screen} className="screen-enter">
-            <Suspense fallback={null}>
-              <ScreenContent screen={screen} />
-            </Suspense>
-          </div>
-        </main>
+        <div ref={scrollerRef} className="min-w-0 flex-1 overflow-y-auto overscroll-y-none">
+          <main id="main" className="min-h-full">
+            <div key={screen} className="screen-enter">
+              <Suspense fallback={null}>
+                <ScreenContent screen={screen} />
+              </Suspense>
+            </div>
+          </main>
+        </div>
       </div>
 
       {askAiSession > 0 ? (
         <AskAiDrawer
           open={askAiOpen}
           onClose={() => setAskAiOpen(false)}
-          onOpenSettings={() => setOpenRouterOpen(true)}
-          keyboardActive={!openRouterOpen}
+          onOpenSettings={() => setAiSettingsOpen(true)}
+          keyboardActive={!aiSettingsOpen}
         />
       ) : null}
 
-      <OpenRouterDrawer open={openRouterOpen} onClose={() => setOpenRouterOpen(false)} />
+      <AiSettingsDrawer open={aiSettingsOpen} onClose={() => setAiSettingsOpen(false)} />
     </>
   );
 }

@@ -1,12 +1,12 @@
 import { XIcon } from "@phosphor-icons/react";
 import { useEffect, useRef } from "react";
 
-import { OpenRouterFields } from "@/components/OpenRouterSettings";
+import { AiSettingsFields } from "@/components/AiSettings";
 import { cn } from "@/lib/utils";
 
 const CLOSE_ANIMATION_MS = 500;
 
-export function OpenRouterDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function AiSettingsDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -34,7 +34,7 @@ export function OpenRouterDrawer({ open, onClose }: { open: boolean; onClose: ()
   return (
     <dialog
       ref={dialogRef}
-      aria-label="OpenRouter configuration"
+      aria-label="AI configuration"
       onCancel={(event) => {
         // Keep the native dialog open so the closing animation can play.
         event.preventDefault();
@@ -65,11 +65,11 @@ export function OpenRouterDrawer({ open, onClose }: { open: boolean; onClose: ()
         )}
       >
         <div className="flex items-center justify-between gap-3 px-4 py-3">
-          <h2 className="text-[13px] font-medium text-foreground">OpenRouter configuration</h2>
+          <h2 className="text-[13px] font-medium text-foreground">AI configuration</h2>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close OpenRouter configuration"
+            aria-label="Close AI configuration"
             className="text-muted-foreground transition-colors duration-[120ms] ease-soft hover:text-foreground"
           >
             <XIcon size={14} weight="fill" aria-hidden="true" />
@@ -77,9 +77,9 @@ export function OpenRouterDrawer({ open, onClose }: { open: boolean; onClose: ()
         </div>
 
         <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-6">
-          <OpenRouterFields />
+          <AiSettingsFields />
           <p className="mt-5 font-mono text-[10px] tracking-wide text-muted-foreground uppercase">
-            OpenRouter · local config
+            OpenRouter · OpenCode · local config
           </p>
         </div>
       </div>

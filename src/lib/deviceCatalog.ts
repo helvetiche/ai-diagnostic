@@ -68,17 +68,34 @@ function deriveEntry(ip: string, label: string, category: DeviceCategory): Devic
   }
 
   const model = rest.match(MODEL);
+  // Parenthesized text that is not the serial is part of how the tech names the
+  // device (usually the office or desk), so keep it in the model shown on cards.
+  const modelLabel = model
+    ? [model[0], ...locations.map((value) => `(${value})`)].join(" ")
+    : null;
 
   return {
     ip,
     label: rest.replace(/\s+/g, " ").trim(),
     category,
-    model: model ? model[0] : null,
+    model: modelLabel,
     location: locations.length > 0 ? locations.join(" / ") : null,
     serial,
     note,
     previousIp,
   };
+}
+
+export function createDeviceEntry(
+  ip: string,
+  name: string,
+  serial: string,
+  category: DeviceCategory = "printer",
+): DeviceCatalogEntry {
+  const entry = deriveEntry(ip, name.replace(/\s+/g, " ").trim(), category);
+  const value = serial.trim();
+
+  return value.length > 0 ? { ...entry, serial: value } : entry;
 }
 
 function sameEntry(left: DeviceCatalogEntry, right: DeviceCatalogEntry): boolean {
@@ -207,4 +224,14 @@ export function mergeDeviceCatalog(
   }
 
   return [...byIp.values()].sort((left, right) => compareIp(left.ip, right.ip));
+}
+
+export function addMissingDeviceEntries(
+  current: DeviceCatalogEntry[],
+  incoming: DeviceCatalogEntry[],
+): DeviceCatalogEntry[] {
+  const known = new Set(current.map((entry) => entry.ip));
+  const additions = incoming.filter((entry) => !known.has(entry.ip));
+
+  return additions.length === 0 ? current : mergeDeviceCatalog(current, additions);
 }

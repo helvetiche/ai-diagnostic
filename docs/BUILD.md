@@ -1,4 +1,4 @@
-# Windog build plan
+# WIT-RCS build plan
 
 Status: draft. This file is the working contract for what gets built, in what
 order. Update it before starting a new screen. Nothing here overrides
@@ -150,7 +150,7 @@ with four internal tabs.
 
 ## PawnIO installation and packaging
 
-Current state: Windog bundles the signed LGPL sensor modules, but not the PawnIO
+Current state: WIT-RCS bundles the signed LGPL sensor modules, but not the PawnIO
 driver. Users install the driver separately. The in-app Sensor access panel
 shows whether it is installed and keeps the official link copyable. "Check again"
 re-detects sensors without restarting.
@@ -166,7 +166,7 @@ Do not install a kernel driver silently on first app launch.
 
 - Internal or fleet builds: default the checkbox to checked.
 - Public builds: default it to unchecked, with a clear explanation.
-- If the user skips it, or the driver install fails, Windog still installs.
+- If the user skips it, or the driver install fails, WIT-RCS still installs.
   CPU temperature stays unavailable when ACPI cannot provide a zone.
 - Keep the in-app install and recheck path so users can add it later.
 
@@ -183,7 +183,7 @@ Do not install a kernel driver silently on first app launch.
 - Treat exit code 0 as success. Handle 3010 as installed with restart required
   if the pinned installer uses it. Any other code should leave the app installed
   and show the manual download link.
-- Do not remove PawnIO when Windog is uninstalled. It is a shared driver and
+- Do not remove PawnIO when WIT-RCS is uninstalled. It is a shared driver and
   other tools may use it.
 
 ### Technical route
@@ -204,7 +204,7 @@ should use the same verified installer or open the official download page.
 PawnIO is GPL-2.0-or-later with a special exception. The sensor modules are
 LGPL-2.1-or-later. Redistributing the official installer brings GPL obligations,
 including license and source availability. Confirm redistribution with the
-PawnIO author if Windog is proprietary or commercial. The current
+PawnIO author if WIT-RCS is proprietary or commercial. The current
 `src-tauri/resources/pawnio/NOTICE.md` covers the modules only; add a driver
 notice and the GPL text when the driver installer is packaged.
 
@@ -214,13 +214,13 @@ auto-update the driver without asking.
 
 ### Acceptance checks
 
-- Clean VM without PawnIO: skipping the checkbox installs Windog; CPU shows
+- Clean VM without PawnIO: skipping the checkbox installs WIT-RCS; CPU shows
   unavailable when there is no ACPI zone.
 - Clean VM without PawnIO: checking the box installs the driver and the first
   sample uses Intel MSR or AMD SMN.
 - Existing PawnIO install is detected and not downgraded.
-- Installer failure still leaves a working Windog install with a download link.
-- Uninstalling Windog leaves PawnIO installed.
+- Installer failure still leaves a working WIT-RCS install with a download link.
+- Uninstalling WIT-RCS leaves PawnIO installed.
 - The driver notice, GPL text, and source link ship with the installer.
 
 ### 9. Configure
@@ -234,6 +234,77 @@ System configuration, starting with Windows power plans.
 - Every change is applied through the native tool and re-read to confirm. Failures
   show the Windows error and leave the previous plan active.
 - Demo data is not used; values come from the OS.
+
+### 10. Connection
+
+Device catalog plus phone file transfer.
+
+- The catalog stores devices by IPv4 address with a label, category, model,
+  serial, location, and an optional previous address. It merges printers found
+  on this PC and pings every entry every second with a four-echo burst, so the
+  screen shows packet loss, jitter, and RTT instead of a single round trip.
+- The top of the Connection screen shows quick stats from that ping stream:
+  tracked devices, online and offline counts, degraded count, and the average
+  RTT of reachable devices, each with a segmented progress bar. A toolbar
+  searches IP, name, model, and serial, while a filter dropdown shows per-status
+  and per-category counts, filters by status or category, and sorts by IP,
+  name, status, or ping.
+- Printer entries can create a Standard TCP/IP port and queue with an installed
+  driver. The port is bound to the exact address the tech entered.
+- The Add device drawer has an Add Multiple mode. It widens from a quarter to
+  three quarters of the screen and shows a paste box plus editable IP, name, and
+  serial rows. Pasting a list such as `10.10.179.40 - WF-C5790 (INKRITE OB4)`
+  fills the rows through the device-list parser, keeping parenthetical office
+  names in the model. Rows whose IP already exists are highlighted and update
+  the catalog entry on submit; the single form still installs a driver and
+  queue.
+- Phone entries carry a Share action. It opens a right-side drawer and starts a
+  session immediately: the PC runs a local HTTP listener on a random port and
+  shows a QR code with a random token. The phone uses its browser; no app is
+  installed.
+- The session length is selectable: 5 minutes by default, with 5, 10, and 15
+  minute choices. Changing it updates the current session's expiry without
+  changing the QR code; the phone page picks up the new deadline on its next
+  poll. Closing the drawer ends the session; it also ends automatically at
+  expiry or when the tech presses End.
+- The session is bound to the phone entry's IPv4 address. The listener accepts
+  only that peer, the QR page is unavailable to any other address, and the
+  firewall rule is scoped to that remote address. A different phone cannot use
+  the session even if it learns the URL.
+- The session has an inbox (phone to PC) and an outbox (PC to phone). Files land
+  under `Documents\WIT-RCS\Transfer\session-*`. The page never lists anything
+  outside those folders, never serves arbitrary paths, and never auto-opens a
+  received file.
+- Caps: 512 MB per upload and 2 GB per session. Plain HTTP is limited to the
+  selected phone and protected by the token as well.
+- The app adds one inbound firewall rule for its own executable, the session
+  port, and the phone's address, and removes it when the session ends. If rule
+  creation fails, the session still starts, the server still rejects other
+  peers, and the drawer says the rule was not added.
+- A phone entry in the catalog is not a general connection to the phone: no ADB
+  and no agent. The Share drawer uses the entry only to bind the session to its
+  address and label, so the app only sees the files the phone chooses to upload.
+
+### 11. Services
+
+Windows service inventory plus basic service control.
+
+- Dedicated Services destination reads `Win32_Service` through WMI: name,
+  display name, description, state, start mode, delayed auto start, account,
+  process id, binary path, service type, and exit code. Dependency lists come
+  from the service registry (`DependOnService`).
+- A summary strip shows total, running, stopped, and automatic counts.
+- The table supports search, one Filter panel for state and startup filters,
+  sortable columns, and pagination. Selecting a row opens the service detail
+  in the right-side cabinet.
+- Start, stop, and restart use the Windows Service Control Manager. They are
+  equal-weight action cards with a short description. Stop and restart open a
+  neutral inline confirmation card, report the Windows error on failure, and
+  re-read the service list after the change. Actions are disabled when the
+  service state or accepted controls do not allow them.
+- Startup-type changes remain out of scope for this pass.
+- Missing values show `—`. A WMI failure shows the Windows error and a retry.
+  No demo data.
 
 ## Screens explicitly out of scope for this pass
 

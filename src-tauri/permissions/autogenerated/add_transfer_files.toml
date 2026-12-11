@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-add-transfer-files"
+description = "Enables the add_transfer_files command without any pre-configured scope."
+commands.allow = ["add_transfer_files"]
+
+[[permission]]
+identifier = "deny-add-transfer-files"
+description = "Denies the add_transfer_files command without any pre-configured scope."
+commands.deny = ["add_transfer_files"]

@@ -6,7 +6,7 @@ First slice: detect and connect a printer by IP. Nothing here overrides
 
 ## The desk's recurring tasks
 
-| # | What the desk does today                          | Windog feature                                        | Shared with               |
+| # | What the desk does today                          | WIT-RCS feature                                       | Shared with               |
 | - | ------------------------------------------------- | ----------------------------------------------------- | ------------------------- |
 | 1 | Detect and connect a printer by IP                | Printers screen (first slice)                         | ICMP, TCP probe, SNMP, Windows print APIs |
 | 2 | Troubleshoot slow network                         | Network screen: latency, loss, link, DNS timing       | ICMP sampler, adapter info |
@@ -15,7 +15,7 @@ First slice: detect and connect a printer by IP. Nothing here overrides
 | 5 | ...                                               | backlog                                               |                           |
 
 Policy note: employee PCs must stay dynamic. Printers are the opposite and are
-static by design. Windog should state that distinction instead of applying one
+static by design. WIT-RCS should state that distinction instead of applying one
 rule everywhere.
 
 ## Shared network primitives
@@ -251,7 +251,7 @@ Implementation route, to settle during the build:
 
 1. Do techs have local admin on employee machines, or do they run as another
    user?
-2. Driver policy: installed and inbox drivers only, or may Windog download
+2. Driver policy: installed and inbox drivers only, or may WIT-RCS download
    vendor drivers?
 3. Queue scope: per-machine for all users, or per-user?
 4. Queue naming convention. Proposal: `WF-C5790 (INKRITE OB4)`.

@@ -1,4 +1,4 @@
-# windog-ai — Brainstorm
+# Windows Internal Troubleshooter (WIT-RCS) — Brainstorm
 
 Diagnostic toolkit for service desk / tech support: figure out what's wrong with an
 employee's PC fast, explain it in plain language, and fix it safely.
@@ -29,7 +29,7 @@ conclusion + evidence pack" — under 5 minutes, ideally under 2.
 | Deployment | Portable app, run locally on the employee's PC during a remote session |
 | v1 scope   | Everything, including fixes (as a destination, not a big-bang release) |
 | AI         | Explain only, after deterministic rules fire                           |
-| Platform   | Windows (name "windog" = Windows + watchdog)                           |
+| Platform   | Windows                                                                |
 
 ### On "runs on the machine"
 

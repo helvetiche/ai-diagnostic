@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-printer-drivers"
+description = "Enables the list_printer_drivers command without any pre-configured scope."
+commands.allow = ["list_printer_drivers"]
+
+[[permission]]
+identifier = "deny-list-printer-drivers"
+description = "Denies the list_printer_drivers command without any pre-configured scope."
+commands.deny = ["list_printer_drivers"]
