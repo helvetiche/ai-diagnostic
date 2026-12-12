@@ -77,7 +77,8 @@ export function AiSettingsDrawer({ open, onClose }: { open: boolean; onClose: ()
         </div>
 
         <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-6">
-          <AiSettingsFields />
+          {/* Remount on open/close so a revealed API key is masked again. */}
+          <AiSettingsFields key={open ? "open" : "closed"} />
           <p className="mt-5 font-mono text-[10px] tracking-wide text-muted-foreground uppercase">
             OpenRouter · OpenCode · local config
           </p>

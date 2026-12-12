@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { DeviceCategorySelect } from "@/components/DeviceCategorySelect";
 import { Button } from "@/components/primitives/Button";
 import { createDeviceEntry, normalizeIp, parseDeviceList } from "@/lib/deviceCatalog";
+import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import type { DeviceCatalogEntry, DeviceCategory, PrinterInstall } from "@/types/device";
 
@@ -380,7 +381,7 @@ export function AddDeviceDrawer({
         await invoke<PrinterInstall>("install_printer", { ip, name: label, driver });
       } catch (installError) {
         setSaving(false);
-        setError(installError instanceof Error ? installError.message : String(installError));
+        setError(errorMessage(installError));
         return;
       }
 

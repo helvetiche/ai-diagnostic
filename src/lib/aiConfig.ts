@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export type AiProviderId = "openrouter" | "opencode" | "opencode-go";
@@ -11,6 +12,13 @@ export type AiModel = {
    * such as the GPT and Claude families reject it. `false` means omit it.
    */
   temperature: boolean;
+  /**
+   * Whether the model accepts OpenAI-style tool definitions. Unknown models
+   * stay optimistic; the agent falls back once if the provider rejects tools.
+   */
+  supportsTools: boolean;
+  /** The provider's output cap, when it reports one. */
+  maxOutputTokens?: number | null;
 };
 
 export type AiProviderSettings = {
@@ -24,7 +32,9 @@ export type AiConfig = {
   provider: AiProviderId;
   providers: Record<AiProviderId, AiProviderSettings>;
   temperature: number;
-  maxTokens: number;
+  maxTokens: number | "auto";
+  /** Skip the confirmation card for validated agent action proposals. */
+  autoApprove: boolean;
 };
 
 export type AiProvider = {
@@ -43,6 +53,7 @@ export type AiProvider = {
 
 const STORAGE_KEY = "wit-rcs.ai.config.v1";
 const LEGACY_STORAGE_KEY = "wit-rcs.openrouter.config.v1";
+const MAX_TOKENS_MIGRATION_KEY = "wit-rcs.ai.maxTokens.v2";
 const CHANGE_EVENT = "wit-rcs:ai-config";
 
 export const AI_PROVIDER_ORDER: AiProviderId[] = ["openrouter", "opencode", "opencode-go"];
@@ -87,25 +98,69 @@ export const AI_PROVIDERS: Record<AiProviderId, AiProvider> = {
 };
 
 const OPENROUTER_MODELS: AiModel[] = [
-  { id: "openai/gpt-4o-mini", name: "GPT-4o mini", free: false, temperature: true },
-  { id: "anthropic/claude-3.5-sonnet", name: "Claude 3.5 Sonnet", free: false, temperature: true },
+  {
+    id: "openai/gpt-4o-mini",
+    name: "GPT-4o mini",
+    free: false,
+    temperature: true,
+    supportsTools: true,
+    maxOutputTokens: 16384,
+  },
+  {
+    id: "anthropic/claude-3.5-sonnet",
+    name: "Claude 3.5 Sonnet",
+    free: false,
+    temperature: true,
+    supportsTools: true,
+    maxOutputTokens: 8192,
+  },
   {
     id: "meta-llama/llama-3.1-8b-instruct",
     name: "Llama 3.1 8B",
     free: true,
     temperature: true,
+    supportsTools: true,
+    maxOutputTokens: 4096,
   },
 ];
 
 const OPENCODE_MODELS: AiModel[] = [
-  { id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash", free: false, temperature: true },
-  { id: "glm-5.3", name: "GLM-5.3", free: false, temperature: true },
-  { id: "kimi-k3", name: "Kimi K3", free: false, temperature: false },
+  {
+    id: "deepseek-v4.1-flash",
+    name: "DeepSeek V4.1 Flash",
+    free: false,
+    temperature: true,
+    supportsTools: true,
+    maxOutputTokens: 8192,
+  },
+  {
+    id: "glm-5.3",
+    name: "GLM-5.3",
+    free: false,
+    temperature: true,
+    supportsTools: true,
+    maxOutputTokens: 8192,
+  },
+  {
+    id: "kimi-k3",
+    name: "Kimi K3",
+    free: false,
+    temperature: false,
+    supportsTools: true,
+    maxOutputTokens: 8192,
+  },
 ];
 
 const OPENCODE_GO_MODELS: AiModel[] = [
   ...OPENCODE_MODELS,
-  { id: "step-5", name: "Step 5", free: false, temperature: true },
+  {
+    id: "step-5",
+    name: "Step 5",
+    free: false,
+    temperature: true,
+    supportsTools: true,
+    maxOutputTokens: 8192,
+  },
 ];
 
 function defaultProviderSettings(id: AiProviderId): AiProviderSettings {
@@ -125,7 +180,7 @@ function defaultProviderSettings(id: AiProviderId): AiProviderSettings {
   };
 }
 
-export const DEFAULT_CONFIG: AiConfig = {
+const DEFAULT_CONFIG: AiConfig = {
   provider: "openrouter",
   providers: {
     openrouter: defaultProviderSettings("openrouter"),
@@ -133,11 +188,36 @@ export const DEFAULT_CONFIG: AiConfig = {
     "opencode-go": defaultProviderSettings("opencode-go"),
   },
   temperature: 0.2,
-  maxTokens: 1024,
+  maxTokens: "auto",
+  autoApprove: false,
 };
+
+export const MIN_MAX_TOKENS = 512;
+export const MAX_MAX_TOKENS = 8192;
+const AUTO_MAX_TOKENS_FALLBACK = 4096;
+const MODEL_REQUEST_TIMEOUT_MS = 30_000;
 
 export function activeProvider(config: AiConfig): AiProviderSettings {
   return config.providers[config.provider];
+}
+
+/**
+ * Resolves the output budget. Auto follows the selected model's reported
+ * output cap and falls back to 4096 when the provider does not publish one.
+ */
+export function resolveMaxTokens(config: AiConfig): number {
+  if (config.maxTokens !== "auto") {
+    return Math.round(clamp(config.maxTokens, MIN_MAX_TOKENS, MAX_MAX_TOKENS));
+  }
+
+  const settings = activeProvider(config);
+  const model = settings.models.find((item) => item.id === settings.model);
+  const cap = model?.maxOutputTokens ?? null;
+  if (cap !== null && cap > 0) {
+    return Math.round(clamp(cap, MIN_MAX_TOKENS, MAX_MAX_TOKENS));
+  }
+
+  return AUTO_MAX_TOKENS_FALLBACK;
 }
 
 export function updateActiveProvider(
@@ -159,6 +239,56 @@ function clamp(value: number, min: number, max: number): number {
 
 function isProviderId(value: unknown): value is AiProviderId {
   return typeof value === "string" && value in AI_PROVIDERS;
+}
+
+/** Which OpenCode provider an `opencode.ai` base URL belongs to, if any. */
+function openCodeProviderFor(baseUrl: string): AiProviderId | null {
+  try {
+    const url = new URL(baseUrl);
+    if (!/(^|\.)opencode\.ai$/i.test(url.hostname)) {
+      return null;
+    }
+    return url.pathname.toLowerCase().includes("/go") ? "opencode-go" : "opencode";
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Earlier builds had one editable provider, so the OpenCode key was often
+ * pasted into the OpenRouter slot with an `opencode.ai` base URL (sometimes the
+ * retired `zen` endpoint). Move that key to the dedicated provider, restore the
+ * canonical endpoint, and strip the vendor prefix from the saved model id.
+ */
+function healLegacyOpenCodeConfig(
+  providers: Record<AiProviderId, AiProviderSettings>,
+  active: AiProviderId,
+): { providers: Record<AiProviderId, AiProviderSettings>; provider: AiProviderId } {
+  const openrouter = providers.openrouter;
+  const target = openCodeProviderFor(openrouter.baseUrl);
+
+  if (!target || !openrouter.apiKey) {
+    return { providers, provider: active };
+  }
+
+  const existing = providers[target];
+  const savedModel = openrouter.model.includes("/")
+    ? openrouter.model.slice(openrouter.model.lastIndexOf("/") + 1)
+    : openrouter.model;
+
+  return {
+    provider: active === "openrouter" ? target : active,
+    providers: {
+      ...providers,
+      openrouter: defaultProviderSettings("openrouter"),
+      [target]: {
+        ...existing,
+        apiKey: existing.apiKey || openrouter.apiKey,
+        baseUrl: AI_PROVIDERS[target].defaultBaseUrl,
+        model: savedModel.length > 0 ? savedModel : existing.model,
+      },
+    },
+  };
 }
 
 function readPrice(value: unknown): number | null {
@@ -188,6 +318,8 @@ function parseStoredModel(value: unknown): AiModel | null {
     name?: unknown;
     free?: unknown;
     temperature?: unknown;
+    supportsTools?: unknown;
+    maxOutputTokens?: unknown;
   };
 
   if (typeof model.id !== "string" || model.id.length === 0) {
@@ -199,6 +331,13 @@ function parseStoredModel(value: unknown): AiModel | null {
     name: typeof model.name === "string" && model.name.length > 0 ? model.name : model.id,
     free: model.free === true,
     temperature: model.temperature !== false,
+    supportsTools: model.supportsTools !== false,
+    maxOutputTokens:
+      typeof model.maxOutputTokens === "number" &&
+      Number.isFinite(model.maxOutputTokens) &&
+      model.maxOutputTokens > 0
+        ? Math.round(model.maxOutputTokens)
+        : null,
   };
 }
 
@@ -212,6 +351,8 @@ function parseOpenRouterModel(value: unknown): AiModel | null {
     name?: unknown;
     free?: unknown;
     pricing?: { prompt?: unknown; completion?: unknown };
+    supported_parameters?: unknown;
+    top_provider?: { max_completion_tokens?: unknown };
   };
   if (typeof model.id !== "string" || model.id.length === 0) {
     return null;
@@ -221,12 +362,25 @@ function parseOpenRouterModel(value: unknown): AiModel | null {
   const looksFree = /(:free\b|\(free\))/i.test(`${model.id} ${name}`);
   const pricedFree =
     readPrice(model.pricing?.prompt) === 0 && readPrice(model.pricing?.completion) === 0;
+  const parameters = Array.isArray(model.supported_parameters)
+    ? model.supported_parameters.filter((item): item is string => typeof item === "string")
+    : [];
+  const outputCap = model.top_provider?.max_completion_tokens;
 
   return {
     id: model.id,
     name,
     free: model.free === true || looksFree || pricedFree,
-    temperature: true,
+    // A missing capability list is optimistic; a reported list that omits
+    // temperature means the provider rejects it for this model.
+    temperature: parameters.length === 0 || parameters.includes("temperature"),
+    // An empty list means the provider did not report capabilities; keep the
+    // model selectable and let the runtime fallback handle a rejection.
+    supportsTools: parameters.length === 0 || parameters.includes("tools"),
+    maxOutputTokens:
+      typeof outputCap === "number" && Number.isFinite(outputCap) && outputCap > 0
+        ? Math.round(outputCap)
+        : null,
   };
 }
 
@@ -240,7 +394,8 @@ function parseOpenCodeModel(value: unknown, provider: AiProviderId): AiModel | n
     name?: unknown;
     type?: unknown;
     cost?: { text?: { input?: unknown; output?: unknown } };
-    capabilities?: { temperature?: unknown };
+    capabilities?: { temperature?: unknown; tools?: unknown };
+    limit?: { output?: unknown };
     api?: Record<string, unknown>;
   };
 
@@ -276,6 +431,13 @@ function parseOpenCodeModel(value: unknown, provider: AiProviderId): AiModel | n
     name: typeof model.name === "string" && model.name.length > 0 ? model.name : model.id,
     free,
     temperature: model.capabilities?.temperature !== false,
+    supportsTools: model.capabilities?.tools !== false,
+    maxOutputTokens:
+      typeof model.limit?.output === "number" &&
+      Number.isFinite(model.limit.output) &&
+      model.limit.output > 0
+        ? Math.round(model.limit.output)
+        : null,
   };
 }
 
@@ -300,6 +462,13 @@ function normalizeProviderSettings(
     ? parsed.models
         .map(parseStoredModel)
         .filter((model): model is AiModel => model !== null)
+        .map((model) => {
+          if (model.maxOutputTokens != null) {
+            return model;
+          }
+          const fallbackCap = fallback.models.find((item) => item.id === model.id)?.maxOutputTokens;
+          return fallbackCap != null ? { ...model, maxOutputTokens: fallbackCap } : model;
+        })
     : fallback.models;
 
   return {
@@ -326,6 +495,7 @@ function normalizeConfig(value: unknown): AiConfig {
     providers?: Record<string, unknown>;
     temperature?: unknown;
     maxTokens?: unknown;
+    autoApprove?: unknown;
   };
 
   const providers = Object.fromEntries(
@@ -335,17 +505,25 @@ function normalizeConfig(value: unknown): AiConfig {
     ]),
   ) as Record<AiProviderId, AiProviderSettings>;
 
-  return {
-    provider: isProviderId(parsed.provider) ? parsed.provider : DEFAULT_CONFIG.provider,
+  const healed = healLegacyOpenCodeConfig(
     providers,
+    isProviderId(parsed.provider) ? parsed.provider : DEFAULT_CONFIG.provider,
+  );
+
+  return {
+    provider: healed.provider,
+    providers: healed.providers,
     temperature:
       typeof parsed.temperature === "number" && Number.isFinite(parsed.temperature)
         ? clamp(parsed.temperature, 0, 1)
         : DEFAULT_CONFIG.temperature,
     maxTokens:
-      typeof parsed.maxTokens === "number" && Number.isFinite(parsed.maxTokens)
-        ? Math.round(clamp(parsed.maxTokens, 64, 8192))
-        : DEFAULT_CONFIG.maxTokens,
+      parsed.maxTokens === "auto"
+        ? "auto"
+        : typeof parsed.maxTokens === "number" && Number.isFinite(parsed.maxTokens)
+          ? Math.round(clamp(parsed.maxTokens, MIN_MAX_TOKENS, MAX_MAX_TOKENS))
+          : DEFAULT_CONFIG.maxTokens,
+    autoApprove: parsed.autoApprove === true,
   };
 }
 
@@ -383,11 +561,34 @@ function migrateLegacyConfig(): AiConfig | null {
   }
 }
 
+/**
+ * 1024 was the old default. Reasoning models can spend that many tokens before
+ * writing an answer, so an untouched saved config gets more room once.
+ */
+function migrateMaxTokens(config: AiConfig): AiConfig {
+  if (config.maxTokens !== 1024) {
+    return config;
+  }
+
+  try {
+    if (window.localStorage.getItem(MAX_TOKENS_MIGRATION_KEY) === "1") {
+      return config;
+    }
+
+    const next = { ...config, maxTokens: DEFAULT_CONFIG.maxTokens };
+    window.localStorage.setItem(MAX_TOKENS_MIGRATION_KEY, "1");
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    return next;
+  } catch {
+    return config;
+  }
+}
+
 export function loadConfig(): AiConfig {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      return normalizeConfig(JSON.parse(raw));
+      return migrateMaxTokens(normalizeConfig(JSON.parse(raw)));
     }
   } catch {
     // Fall through to the legacy key or defaults.
@@ -395,8 +596,15 @@ export function loadConfig(): AiConfig {
 
   const migrated = migrateLegacyConfig();
   if (migrated) {
-    saveConfig(migrated);
-    return migrated;
+    const next = migrateMaxTokens(migrated);
+    saveConfig(next);
+    return next;
+  }
+
+  try {
+    window.localStorage.setItem(MAX_TOKENS_MIGRATION_KEY, "1");
+  } catch {
+    // Storage can be unavailable (private mode, full quota).
   }
 
   return DEFAULT_CONFIG;
@@ -405,6 +613,9 @@ export function loadConfig(): AiConfig {
 export function saveConfig(config: AiConfig): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+    // Any save means this install has seen the new output default. A user can
+    // set 1024 on purpose without the migration bumping it again.
+    window.localStorage.setItem(MAX_TOKENS_MIGRATION_KEY, "1");
   } catch {
     // Storage can be unavailable (private mode, full quota); keep in-memory state.
   }
@@ -449,18 +660,52 @@ export function joinProviderUrl(baseUrl: string, path: string): string {
 export async function fetchAiModels(config: AiConfig): Promise<AiModel[]> {
   const provider = AI_PROVIDERS[config.provider];
   const settings = activeProvider(config);
-  const response = await fetch(joinProviderUrl(settings.baseUrl, provider.modelsPath), {
-    headers: settings.apiKey ? { Authorization: `Bearer ${settings.apiKey.trim()}` } : undefined,
-  });
+  const apiKey = settings.apiKey.trim();
+  const url = joinProviderUrl(settings.baseUrl, provider.modelsPath);
 
-  if (!response.ok) {
-    const detail = await response.text().catch(() => "");
-    throw new Error(
-      `${provider.label} returned ${response.status}${detail ? `: ${detail.slice(0, 300)}` : ""}`,
-    );
+  let payload: { data?: unknown } = {};
+
+  if (provider.transport === "native") {
+    // OpenCode rejects the WebView origin, so the request goes through Rust.
+    const body = await invoke<string>("ai_models", {
+      url,
+      apiKey: apiKey || null,
+      provider: provider.label,
+    });
+
+    try {
+      payload = JSON.parse(body) as { data?: unknown };
+    } catch {
+      throw new TypeError(`Unexpected response from ${provider.label}`);
+    }
+  } else {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), MODEL_REQUEST_TIMEOUT_MS);
+
+    try {
+      const response = await fetch(url, {
+        headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined,
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        throw new Error(
+          `${provider.label} returned ${response.status}${detail ? `: ${detail.slice(0, 300)}` : ""}`,
+        );
+      }
+
+      payload = (await response.json()) as { data?: unknown };
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") {
+        throw new Error(`${provider.label} did not respond in time.`);
+      }
+      throw error;
+    } finally {
+      window.clearTimeout(timer);
+    }
   }
 
-  const payload = (await response.json()) as { data?: unknown };
   if (!Array.isArray(payload.data)) {
     throw new TypeError(`Unexpected response from ${provider.label}`);
   }

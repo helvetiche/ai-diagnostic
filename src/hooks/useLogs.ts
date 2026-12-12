@@ -2,17 +2,12 @@ import { useCallback, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import useSWR from "swr";
 
+import { errorMessage } from "@/lib/errors";
 import { preloadCache } from "@/lib/preloadCache";
+import { SNAPSHOT_SWR_OPTIONS } from "@/lib/swr";
 import type { LogsBitlockerVolume, LogsSnapshot } from "@/types/logs";
 
 type Status = "loading" | "ready" | "error";
-
-const swrOptions = {
-  revalidateOnFocus: false,
-  revalidateOnReconnect: false,
-  revalidateIfStale: false,
-  dedupingInterval: 60_000,
-};
 
 export function useLogs() {
   const {
@@ -21,7 +16,7 @@ export function useLogs() {
     isLoading,
     mutate: mutateSnapshot,
   } = useSWR<LogsSnapshot>("logs_snapshot", () => invoke<LogsSnapshot>("logs_snapshot"), {
-    ...swrOptions,
+    ...SNAPSHOT_SWR_OPTIONS,
     fallbackData: preloadCache.logsSnapshot ?? undefined,
   });
 
@@ -29,7 +24,7 @@ export function useLogs() {
     "logs_bitlocker",
     () => invoke<LogsBitlockerVolume[]>("logs_bitlocker"),
     {
-      ...swrOptions,
+      ...SNAPSHOT_SWR_OPTIONS,
       fallbackData: preloadCache.logsBitlocker ?? undefined,
     },
   );
@@ -54,7 +49,7 @@ export function useLogs() {
   return {
     snapshot: merged,
     status,
-    error: error instanceof Error ? error.message : error ? String(error) : null,
+    error: error ? errorMessage(error) : null,
     refresh,
   };
 }

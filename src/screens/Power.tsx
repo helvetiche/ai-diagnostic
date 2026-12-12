@@ -7,7 +7,6 @@ import {
   ClockIcon,
   ListBulletsIcon,
   LightningIcon,
-  MagnifyingGlassIcon,
   MoonIcon,
   PowerIcon,
   PulseIcon,
@@ -25,7 +24,6 @@ import { Skeleton } from "@/components/primitives/Skeleton";
 import { StateView } from "@/components/primitives/StateView";
 import type { MarkTone } from "@/components/primitives/StatusMark";
 import { usePowerHistory } from "@/hooks/usePowerHistory";
-import BorderGlow from "@/components/BorderGlow";
 import { formatDateTime, formatUptime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { PowerRecord, PowerSnapshot } from "@/types/power";
@@ -763,14 +761,10 @@ function PowerRecordPanels({
 function PowerDrawer({
   record,
   closing,
-  ask,
-  onAsk,
   onClose,
 }: {
   record: PowerRecord;
   closing: boolean;
-  ask: string;
-  onAsk: (value: string) => void;
   onClose: () => void;
 }) {
   return (
@@ -801,25 +795,6 @@ function PowerDrawer({
           >
             <XIcon size={14} weight="fill" aria-hidden />
           </button>
-        </div>
-        <div className="mt-4">
-          <BorderGlow borderRadius={0}>
-            <div className="relative flex items-center">
-              <MagnifyingGlassIcon
-                size={13}
-                className="pointer-events-none absolute left-3 text-muted-foreground"
-                aria-hidden
-              />
-              <input
-                type="search"
-                value={ask}
-                onChange={(event) => onAsk(event.target.value)}
-                placeholder="Ask AI"
-                aria-label="Ask AI"
-                className="w-full bg-transparent py-2 pl-9 pr-3 text-[12px] text-white/90 placeholder:text-white/50 focus:outline-none"
-              />
-            </div>
-          </BorderGlow>
         </div>
         <div className="mt-5">
           <RecordDetail record={record} />
@@ -854,8 +829,6 @@ function PowerContent({
   onTabChange,
   selectedPower,
   drawerClosing,
-  ask,
-  onAsk,
   onSelect,
   onCloseDrawer,
 }: {
@@ -867,8 +840,6 @@ function PowerContent({
   onTabChange: (tab: TabKey) => void;
   selectedPower: PowerRecord | null;
   drawerClosing: boolean;
-  ask: string;
-  onAsk: (value: string) => void;
   onSelect: (record: PowerRecord) => void;
   onCloseDrawer: () => void;
 }) {
@@ -907,8 +878,6 @@ function PowerContent({
         <PowerDrawer
           record={selectedPower}
           closing={drawerClosing}
-          ask={ask}
-          onAsk={onAsk}
           onClose={onCloseDrawer}
         />
       ) : null}
@@ -921,7 +890,6 @@ export function Power() {
   const [activeTab, setActiveTab] = useState<TabKey>("summary");
   const [selectedPower, setSelectedPower] = useState<PowerRecord | null>(null);
   const [powerDrawerClosing, setPowerDrawerClosing] = useState(false);
-  const [powerAsk, setPowerAsk] = useState("");
 
   function closePowerDrawer() {
     setPowerDrawerClosing(true);
@@ -958,8 +926,6 @@ export function Power() {
       onTabChange={setActiveTab}
       selectedPower={selectedPower}
       drawerClosing={powerDrawerClosing}
-      ask={powerAsk}
-      onAsk={setPowerAsk}
       onSelect={selectPower}
       onCloseDrawer={closePowerDrawer}
     />

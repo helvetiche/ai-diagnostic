@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import { AskAiDrawer } from "./components/AskAiDrawer";
 import { AiSettingsDrawer } from "./components/AiSettingsDrawer";
@@ -81,6 +81,9 @@ function App() {
     setAskAiOpen((value) => !value);
   }
 
+  const closeAskAi = useCallback(() => setAskAiOpen(false), []);
+  const openAiSettings = useCallback(() => setAiSettingsOpen(true), []);
+
   if (!ready) {
     return <PreparingDiagnostic tasks={tasks} progress={progress} />;
   }
@@ -116,8 +119,9 @@ function App() {
       {askAiSession > 0 ? (
         <AskAiDrawer
           open={askAiOpen}
-          onClose={() => setAskAiOpen(false)}
-          onOpenSettings={() => setAiSettingsOpen(true)}
+          screen={screen}
+          onClose={closeAskAi}
+          onOpenSettings={openAiSettings}
           keyboardActive={!aiSettingsOpen}
         />
       ) : null}

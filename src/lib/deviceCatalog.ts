@@ -26,10 +26,16 @@ export function deviceCategoryLabel(category: DeviceCategory): string {
 }
 
 export function normalizeIp(value: string): string | null {
-  const octets = value.split(".").map((part) => Number(part));
+  const parts = value.trim().split(".");
+
+  if (parts.length !== 4 || !parts.every((part) => /^\d{1,3}$/.test(part))) {
+    return null;
+  }
+
+  const octets = parts.map(Number);
   const valid = octets.every((octet) => Number.isInteger(octet) && octet >= 0 && octet <= 255);
 
-  if (octets.length !== 4 || !valid) {
+  if (!valid) {
     return null;
   }
 

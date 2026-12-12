@@ -12,6 +12,8 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { toDataURL } from "qrcode";
 
 import { Button } from "@/components/primitives/Button";
+import { errorMessage } from "@/lib/errors";
+import { formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { DeviceCatalogEntry } from "@/types/device";
 import type { AddFilesResult, TransferFile, TransferSnapshot } from "@/types/transfer";
@@ -36,27 +38,6 @@ const INACTIVE: TransferSnapshot = {
   inbox: [],
   outbox: [],
 };
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-
-  const units = ["KB", "MB", "GB"];
-  let value = bytes / 1024;
-  let index = 0;
-
-  while (value >= 1024 && index < units.length - 1) {
-    value /= 1024;
-    index += 1;
-  }
-
-  return `${value >= 10 ? Math.round(value) : value.toFixed(1)} ${units[index]}`;
-}
 
 function formatClock(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000));
@@ -97,7 +78,7 @@ function FileList({
                 {file.name}
               </span>
               <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
-                {formatSize(file.size)}
+                {formatBytes(file.size)}
               </span>
             </li>
           ))}
@@ -172,7 +153,7 @@ export function FileTransferDrawer({
       } catch (startError) {
         if (mounted.current) {
           setSnapshot((current) => (current?.active ? current : INACTIVE));
-          setError(message(startError));
+          setError(errorMessage(startError));
         }
       } finally {
         if (mounted.current) {
@@ -195,7 +176,7 @@ export function FileTransferDrawer({
     } catch (refreshError) {
       if (mounted.current) {
         setSnapshot((current) => current ?? INACTIVE);
-        setSyncError(message(refreshError));
+        setSyncError(errorMessage(refreshError));
       }
 
       return null;
@@ -237,7 +218,7 @@ export function FileTransferDrawer({
       } catch (openError) {
         if (mounted.current) {
           setSnapshot(INACTIVE);
-          setError(message(openError));
+          setError(errorMessage(openError));
         }
       } finally {
         if (mounted.current) {
@@ -265,6 +246,10 @@ export function FileTransferDrawer({
     }
 
     const timer = window.setInterval(() => {
+      if (document.visibilityState === "hidden") {
+        return;
+      }
+
       void refresh();
     }, 2500);
 
@@ -328,7 +313,7 @@ export function FileTransferDrawer({
     } catch (durationError) {
       if (mounted.current) {
         setDuration(snapshot.minutes ?? DEFAULT_MINUTES);
-        setError(message(durationError));
+        setError(errorMessage(durationError));
       }
     } finally {
       if (mounted.current) {
@@ -358,7 +343,7 @@ export function FileTransferDrawer({
       }
     } catch (stopError) {
       if (mounted.current) {
-        setError(message(stopError));
+        setError(errorMessage(stopError));
       }
     } finally {
       if (mounted.current) {
@@ -401,7 +386,7 @@ export function FileTransferDrawer({
 
       await refresh();
     } catch (addError) {
-      setError(message(addError));
+      setError(errorMessage(addError));
     } finally {
       setBusy(null);
     }
@@ -411,7 +396,7 @@ export function FileTransferDrawer({
     try {
       await invoke("open_transfer_folder", { kind });
     } catch (folderError) {
-      setError(message(folderError));
+      setError(errorMessage(folderError));
     }
   }
 

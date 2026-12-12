@@ -33,6 +33,7 @@ import {
 
 import { AddDeviceDrawer } from "@/components/AddDeviceDrawer";
 import { FileTransferDrawer } from "@/components/FileTransferDrawer";
+import { FilterCount } from "@/components/FilterCount";
 import { Sparkline } from "@/components/Sparkline";
 import { Button } from "@/components/primitives/Button";
 import { Meter, type MeterTone } from "@/components/primitives/Meter";
@@ -47,6 +48,7 @@ import {
   deviceCategoryLabel,
   mergeDeviceCatalog,
 } from "@/lib/deviceCatalog";
+import { errorMessage } from "@/lib/errors";
 import { preloadCache } from "@/lib/preloadCache";
 import { cn } from "@/lib/utils";
 import type {
@@ -344,14 +346,6 @@ function ConnectionStats({
       </div>
     </div>
   );
-}
-
-function FilterCount({ count }: { count: number }) {
-  if (count <= 0) {
-    return null;
-  }
-
-  return <span className="font-mono text-[10px] tabular-nums text-primary">{count}</span>;
 }
 
 function FilterOption({
@@ -935,7 +929,7 @@ export function DeviceCatalogSection() {
       ]);
       setSyncError(null);
     } catch (error) {
-      setSyncError(error instanceof Error ? error.message : String(error));
+      setSyncError(errorMessage(error));
     }
   }, [ping]);
 
@@ -961,11 +955,13 @@ export function DeviceCatalogSection() {
           setCatalog(stored);
         }
       } catch (error) {
-        setStoreError(error instanceof Error ? error.message : String(error));
-      } finally {
-        loaded.current = true;
+        // Do not enable autosave or merge printers over a catalog that could
+        // not be read; that would replace the stored entries with a partial one.
+        setStoreError(errorMessage(error));
+        return;
       }
 
+      loaded.current = true;
       await syncPrinters();
     })();
   }, [syncPrinters]);
@@ -980,7 +976,7 @@ export function DeviceCatalogSection() {
     void invoke("save_device_catalog", { devices: catalog })
       .then(() => setStoreError(null))
       .catch((error: unknown) => {
-        setStoreError(error instanceof Error ? error.message : String(error));
+        setStoreError(errorMessage(error));
       });
   }, [catalog]);
 
@@ -1167,6 +1163,10 @@ export function DeviceCatalogSection() {
     ping(targets);
 
     const timer = window.setInterval(() => {
+      if (document.visibilityState === "hidden") {
+        return;
+      }
+
       ping(targets);
     }, 1000);
 

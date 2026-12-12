@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
 
+import { errorMessage } from "@/lib/errors";
 import type { DevicePing } from "@/types/device";
 
 const HISTORY_LIMIT = 16;
@@ -20,6 +21,7 @@ export function useDevicePings() {
   const [pings, setPings] = useState<Record<string, DevicePingState>>({});
   const [history, setHistory] = useState<Record<string, number[]>>({});
   const inFlight = useRef(new Set<string>());
+  const cleared = useRef(new Set<string>());
   const queued = useRef<Record<string, DevicePingState>>({});
   const queuedRtt = useRef<Record<string, number>>({});
   const flushTimer = useRef<number | null>(null);
@@ -81,6 +83,7 @@ export function useDevicePings() {
       }
 
       for (const ip of unique) {
+        cleared.current.delete(ip);
         inFlight.current.add(ip);
       }
 
@@ -104,7 +107,7 @@ export function useDevicePings() {
       for (const ip of unique) {
         void invoke<DevicePing>("ping_host", { ip })
           .then((result) => {
-            if (!mounted.current) {
+            if (!mounted.current || cleared.current.has(ip)) {
               return;
             }
 
@@ -117,13 +120,13 @@ export function useDevicePings() {
             scheduleFlush();
           })
           .catch((error: unknown) => {
-            if (!mounted.current) {
+            if (!mounted.current || cleared.current.has(ip)) {
               return;
             }
 
             queued.current[ip] = {
               state: "error",
-              message: error instanceof Error ? error.message : String(error),
+              message: errorMessage(error),
             };
             scheduleFlush();
           })
@@ -141,6 +144,7 @@ export function useDevicePings() {
     }
 
     for (const ip of ips) {
+      cleared.current.add(ip);
       delete queued.current[ip];
       delete queuedRtt.current[ip];
     }

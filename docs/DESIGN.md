@@ -384,7 +384,18 @@ shadcn/ui supplies accessible primitives. It does not supply the look.
 - `src/components/ResourceChart.tsx` and `Sparkline.tsx`: chromeless data graphics.
 - `src/lib/navigation.ts`: the destinations and Phosphor icons.
 - `src/lib/preloadSettings.ts`: persisted startup-loading choices and their copy.
+- `src/lib/aiChatStore.ts`: persisted conversation tabs, messages, and active tab.
 - `src/lib/loadLevel.ts`: load tone thresholds and classes.
 - `src/screens/`: Overview, Thermals, Power, Processes, Services.
+- `src/lib/agent/`: ask AI tool registry, token shaping, prompt, and run loop.
+- `src/lib/agent/actions.ts`: service action proposals, protected list, and state checks.
+- `src/lib/agent/processActions.ts`: process stop proposals, PID checks, and state checks.
+- `src/lib/processSafety.ts`: protected process names shared by the screen and agent.
+- `src/components/agent/StepTrace.tsx`: live tool trace.
+- `src/components/agent/ActionConfirmation.tsx`: approve or deny a proposed action.
 - `src-tauri/src/services.rs`: Windows service inventory through `Win32_Service`.
+- `src-tauri/src/battery.rs`: Windows battery report through `powercfg /batteryreport`.
+- `src-tauri/src/process_actions.rs`: process termination through `TerminateProcess`.
+- `src-tauri/src/signatures.rs`: Authenticode checks through WinVerifyTrust.
+- `src-tauri/src/actions.rs`: local JSONL action audit log.
 - `src/hooks/`: Tauri event streams and data shapes.

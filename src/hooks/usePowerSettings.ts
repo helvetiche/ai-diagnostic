@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { errorMessage } from "@/lib/errors";
 import type { PowerTimeouts } from "@/types/configure";
 
 export type PowerSettingsStatus = "loading" | "ready" | "error";
@@ -39,7 +40,7 @@ export function usePowerSettings() {
         }
 
         setStatus("error");
-        setError(error_ instanceof Error ? error_.message : String(error_));
+        setError(errorMessage(error_));
       }
     }
 
@@ -62,7 +63,7 @@ export function usePowerSettings() {
       await invoke("set_power_timeouts", { timeouts: next });
       setTimeouts(next);
     } catch (error_) {
-      setError(error_ instanceof Error ? error_.message : String(error_));
+      setError(errorMessage(error_));
     } finally {
       setSavingTimeouts(false);
     }
@@ -76,7 +77,7 @@ export function usePowerSettings() {
       await invoke("set_fast_startup", { enabled });
       setFastStartupState(enabled);
     } catch (error_) {
-      setError(error_ instanceof Error ? error_.message : String(error_));
+      setError(errorMessage(error_));
     } finally {
       setSavingFastStartup(false);
     }

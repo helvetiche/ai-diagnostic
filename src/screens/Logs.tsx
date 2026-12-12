@@ -1,12 +1,24 @@
 import {
+  AppWindowIcon,
+  ArrowsClockwiseIcon,
+  BroadcastIcon,
+  BugIcon,
   CaretDoubleLeftIcon,
   CaretDoubleRightIcon,
   CaretDownIcon,
   ChatTextIcon,
   CheckCircleIcon,
+  CpuIcon,
   CubeIcon,
+  GearSixIcon,
+  HardDrivesIcon,
   HashIcon,
   MagnifyingGlassIcon,
+  MonitorIcon,
+  PlugsConnectedIcon,
+  PowerIcon,
+  ShieldCheckIcon,
+  TagIcon,
   WarningIcon,
   XCircleIcon,
   XIcon,
@@ -18,11 +30,10 @@ import { Panel } from "@/components/primitives/Panel";
 import { Skeleton } from "@/components/primitives/Skeleton";
 import { StateView } from "@/components/primitives/StateView";
 import { useLogs } from "@/hooks/useLogs";
-import type { LogsReliabilityRecord, LogsSnapshot } from "@/types/logs";
-import BorderGlow from "@/components/BorderGlow";
 import { consumePendingLogSection } from "@/lib/logSection";
 import { formatBytes, formatDateTime, formatRelative } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import type { LogsEvent, LogsReliabilityRecord, LogsSnapshot } from "@/types/logs";
 
 const EVENT_CATEGORIES = [
   "All",
@@ -403,14 +414,10 @@ function ReliabilityRow({
 function ReliabilityDrawer({
   record,
   closing,
-  search,
-  onSearch,
   onClose,
 }: {
   record: LogsReliabilityRecord;
   closing: boolean;
-  search: string;
-  onSearch: (value: string) => void;
   onClose: () => void;
 }) {
   return (
@@ -441,30 +448,6 @@ function ReliabilityDrawer({
           >
             <XIcon size={14} weight="fill" aria-hidden />
           </button>
-        </div>
-        <div className="mt-4">
-          <BorderGlow
-            backgroundColor="#120F17"
-            borderRadius={0}
-            glowRadius={16}
-            glowIntensity={0.8}
-          >
-            <div className="relative flex items-center">
-              <MagnifyingGlassIcon
-                size={13}
-                className="pointer-events-none absolute left-3 text-muted-foreground"
-                aria-hidden
-              />
-              <input
-                type="search"
-                value={search}
-                onChange={(event) => onSearch(event.target.value)}
-                placeholder="Ask AI"
-                aria-label="Ask AI"
-                className="w-full bg-transparent py-2 pl-9 pr-3 text-[12px] text-white/90 placeholder:text-white/50 focus:outline-none"
-              />
-            </div>
-          </BorderGlow>
         </div>
         <dl className="mt-5 flex flex-col gap-3 text-[12px]">
           <div>
@@ -505,7 +488,6 @@ function ReliabilitySection({
   const [filterOpen, setFilterOpen] = useState(false);
   const [selected, setSelected] = useState<LogsReliabilityRecord | null>(null);
   const [drawerClosing, setDrawerClosing] = useState(false);
-  const [cabinetSearch, setCabinetSearch] = useState("");
   const [page, setPage] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
   const filterRef = useRef<HTMLDivElement>(null);
@@ -719,12 +701,97 @@ function ReliabilitySection({
         <ReliabilityDrawer
           record={selected}
           closing={drawerClosing}
-          search={cabinetSearch}
-          onSearch={setCabinetSearch}
           onClose={closeDrawer}
         />
       ) : null}
     </>
+  );
+}
+
+function EventLevelBadge({ level }: { level: string }) {
+  const isCritical = level === "Critical" || level === "Error";
+  const isWarning = level === "Warning";
+
+  return (
+    <Badge
+      icon={
+        isCritical ? (
+          <XCircleIcon size={10} weight="fill" />
+        ) : isWarning ? (
+          <WarningIcon size={10} weight="fill" />
+        ) : (
+          <CheckCircleIcon size={10} weight="fill" />
+        )
+      }
+      tone={isCritical ? "critical" : isWarning ? "warning" : "success"}
+    >
+      {level}
+    </Badge>
+  );
+}
+
+function EventCategoryIcon({ category }: { category: string }) {
+  const props = {
+    size: 12,
+    "aria-hidden": true,
+    className: "shrink-0 text-muted-foreground",
+  } as const;
+
+  switch (category) {
+    case "Crash":
+      return <BugIcon {...props} />;
+    case "Hardware":
+      return <CpuIcon {...props} />;
+    case "Storage":
+      return <HardDrivesIcon {...props} />;
+    case "Power":
+      return <PowerIcon {...props} />;
+    case "Services":
+      return <GearSixIcon {...props} />;
+    case "Security":
+      return <ShieldCheckIcon {...props} />;
+    case "Software":
+      return <AppWindowIcon {...props} />;
+    case "Updates":
+      return <ArrowsClockwiseIcon {...props} />;
+    case "Drivers":
+      return <PlugsConnectedIcon {...props} />;
+    default:
+      return <MonitorIcon {...props} />;
+  }
+}
+
+function EventRow({ event }: { event: LogsEvent }) {
+  return (
+    <tr className="border-t border-border-subtle">
+      <td className="px-4 py-2">
+        <span className="flex items-center gap-1.5" title={event.category}>
+          <EventCategoryIcon category={event.category} />
+          <span className="truncate text-[11px] font-medium text-foreground">
+            {event.category}
+          </span>
+        </span>
+        <span className="flex items-center gap-2">
+          <EventLevelBadge level={event.level} />
+          <span
+            className="font-mono text-[10px] tabular-nums text-muted-foreground"
+            title={formatDateTime(event.time)}
+          >
+            {formatRelative(event.time)}
+          </span>
+        </span>
+      </td>
+      <td className="px-3 py-2 text-[11px] text-muted-foreground">
+        <span className="block truncate" title={event.headline}>
+          {event.headline}
+        </span>
+      </td>
+      <td className="px-3 py-2 font-mono text-[10px] text-muted-foreground">
+        <span className="block truncate" title={`${event.provider} · ${event.eventId}`}>
+          {event.provider} · {event.eventId}
+        </span>
+      </td>
+    </tr>
   );
 }
 
@@ -744,6 +811,10 @@ function EventsSection({
     }
     return snapshot.events.filter((event) => event.category === category);
   }, [snapshot, category]);
+
+  useEffect(() => {
+    setPage(0);
+  }, [category]);
 
   return (
     <section ref={sectionRef} className="flex flex-col gap-3">
@@ -777,58 +848,32 @@ function EventsSection({
       ) : (
         <>
           <div className="overflow-x-auto border border-border">
-            <table className="w-full min-w-[52rem] table-fixed border-collapse text-left">
+            <table className="w-full min-w-[44rem] table-fixed border-collapse text-left">
               <thead>
                 <tr className="text-[10px] font-medium text-muted-foreground">
-                  <th className="w-40 px-4 py-2 font-medium">When</th>
-                  <th className="w-24 px-3 py-2 font-medium">Level</th>
-                  <th className="w-24 px-3 py-2 font-medium">Category</th>
-                  <th className="px-3 py-2 font-medium">Event</th>
-                  <th className="w-40 px-3 py-2 font-medium">Source</th>
+                  <th className="w-64 px-4 py-2 font-medium">
+                    <span className="inline-flex items-center gap-1.5">
+                      <TagIcon size={11} aria-hidden />
+                      Category
+                    </span>
+                  </th>
+                  <th className="px-3 py-2 font-medium">
+                    <span className="inline-flex items-center gap-1.5">
+                      <ChatTextIcon size={11} aria-hidden />
+                      Event
+                    </span>
+                  </th>
+                  <th className="w-44 px-3 py-2 font-medium">
+                    <span className="inline-flex items-center gap-1.5">
+                      <BroadcastIcon size={11} aria-hidden />
+                      Source
+                    </span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.slice(page * 10, page * 10 + 10).map((event) => (
-                  <tr key={event.recordId} className="border-t border-border-subtle">
-                    <td className="px-4 py-2">
-                      <span className="flex items-center gap-2">
-                        <span
-                          className={cn(
-                            "inline-flex items-center gap-1 border border-border-subtle bg-surface-muted px-1.5 py-0.5 font-mono text-[10px] leading-3",
-                            event.level === "Critical" || event.level === "Error"
-                              ? "text-critical"
-                              : event.level === "Warning"
-                                ? "text-warning"
-                                : "text-success",
-                          )}
-                        >
-                          {event.level === "Critical" || event.level === "Error" ? (
-                            <XCircleIcon size={10} weight="fill" />
-                          ) : event.level === "Warning" ? (
-                            <WarningIcon size={10} weight="fill" />
-                          ) : (
-                            <CheckCircleIcon size={10} weight="fill" />
-                          )}
-                          {event.level}
-                        </span>
-                        <span className="font-mono text-[11px] tabular-nums text-foreground">
-                          {formatDateTime(event.time)}
-                        </span>
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 text-[11px] text-foreground">{event.level}</td>
-                    <td className="px-3 py-2 text-[11px] text-muted-foreground">
-                      {event.category}
-                    </td>
-                    <td className="px-3 py-2 text-[11px] text-foreground">
-                      <span className="block truncate" title={event.headline}>
-                        {event.headline}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 font-mono text-[10px] text-muted-foreground">
-                      {event.provider} · {event.eventId}
-                    </td>
-                  </tr>
+                  <EventRow key={event.recordId} event={event} />
                 ))}
               </tbody>
             </table>
@@ -845,7 +890,6 @@ function EventsSection({
                   onClick={() => setPage((p) => Math.max(0, p - 1))}
                   className="inline-flex items-center gap-1.5 border border-border-subtle bg-surface-muted px-3 py-1.5 font-medium text-foreground transition-colors duration-[120ms] ease-soft hover:bg-surface disabled:cursor-not-allowed disabled:text-muted-foreground"
                 >
-                  <CaretDoubleLeftIcon size={12} weight="fill" aria-hidden />
                   <CaretDoubleLeftIcon size={12} weight="fill" aria-hidden />
                   Prev
                 </button>

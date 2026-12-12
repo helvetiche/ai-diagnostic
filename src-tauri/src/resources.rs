@@ -86,6 +86,7 @@ pub struct TopProcess {
 pub struct ProcessSample {
     pub pid: u32,
     pub name: String,
+    pub exe: Option<String>,
     pub cpu: f32,
     pub memory: u64,
     pub gpu: Option<f32>,
@@ -455,6 +456,7 @@ pub fn spawn_sampler(app: AppHandle, state: Arc<ResourceState>) {
                     ProcessSample {
                         pid,
                         name: p.name().to_string_lossy().into_owned(),
+                        exe: p.exe().map(|path| path.to_string_lossy().into_owned()),
                         cpu: (p.cpu_usage() / cpu_count).min(100.0),
                         memory: p.memory(),
                         gpu: gpu.by_pid.get(&pid).copied(),

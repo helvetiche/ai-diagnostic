@@ -67,6 +67,17 @@ export function formatUptime(seconds: number): string {
   return `${minutes}m`;
 }
 
+/**
+ * Removes model-added citation markers such as [1] or [2] at sentence ends.
+ * Bracketed numbers in the middle of data stay put.
+ */
+export function stripCitationMarkers(text: string): string {
+  return text
+    .replace(/[ \t]+\[\d{1,2}\](?=[.,;:!?)]|$)/gm, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
+
 export function formatRelative(epochMs: number | null): string {
   if (epochMs === null || !Number.isFinite(epochMs)) {
     return "Unknown time";

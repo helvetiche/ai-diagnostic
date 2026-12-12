@@ -1,6 +1,10 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import useSWR from "swr";
+
+import { errorMessage } from "@/lib/errors";
+import { SNAPSHOT_SWR_OPTIONS } from "@/lib/swr";
 import type { ProcessListSample, ProcessSample } from "@/types/processes";
 
 export type ProcessStreamStatus = "loading" | "live" | "paused" | "error";
@@ -14,64 +18,85 @@ export type ProcessHistoryPoint = {
 
 const HISTORY_LIMIT = 30;
 const POLL_INTERVAL = 1000;
+/** How long a live event stream suppresses the polling fallback. */
+const EVENT_QUIET_MS = 3000;
+const EMPTY_PROCESSES: ProcessSample[] = [];
+
+async function fetchProcessSnapshot(): Promise<ProcessListSample> {
+  const processes = await invoke<ProcessSample[]>("get_processes");
+  return { sampledAt: Date.now(), processes };
+}
 
 export function useProcesses() {
-  const [processes, setProcesses] = useState<ProcessSample[]>([]);
-  const [sampledAt, setSampledAt] = useState<number | null>(null);
-  const [status, setStatus] = useState<ProcessStreamStatus>("loading");
-  const [error, setError] = useState<string | null>(null);
+  const {
+    data,
+    error: fetchError,
+    isLoading,
+    mutate,
+  } = useSWR<ProcessListSample>("processes_snapshot", fetchProcessSnapshot, SNAPSHOT_SWR_OPTIONS);
+  const [streamError, setStreamError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [history, setHistory] = useState<Record<number, ProcessHistoryPoint[]>>({});
+  const lastEventAt = useRef(0);
+
+  const applySample = useCallback(
+    (sample: ProcessListSample) => {
+      void mutate(sample, { revalidate: false });
+      setStreamError(null);
+    },
+    [mutate],
+  );
+
+  useEffect(() => {
+    if (!data) {
+      return;
+    }
+
+    setHistory((previous) => {
+      const next: Record<number, ProcessHistoryPoint[]> = {};
+      for (const process of data.processes) {
+        const points = previous[process.pid] ? [...previous[process.pid]] : [];
+        points.push({
+          sampledAt: data.sampledAt,
+          cpu: process.cpu,
+          memory: process.memory,
+          gpu: process.gpu,
+        });
+        if (points.length > HISTORY_LIMIT) {
+          points.splice(0, points.length - HISTORY_LIMIT);
+        }
+        next[process.pid] = points;
+      }
+      return next;
+    });
+  }, [data]);
+
   useEffect(() => {
     let cancelled = false;
 
-    function applySample(list: ProcessSample[], at: number) {
-      if (cancelled) {
-        return;
-      }
-
-      setProcesses(list);
-      setSampledAt(at);
-      setStatus("live");
-      setError(null);
-
-      setHistory((previous) => {
-        const next: Record<number, ProcessHistoryPoint[]> = { ...previous };
-        for (const process of list) {
-          const points = next[process.pid] ? [...next[process.pid]] : [];
-          points.push({
-            sampledAt: at,
-            cpu: process.cpu,
-            memory: process.memory,
-            gpu: process.gpu,
-          });
-          if (points.length > HISTORY_LIMIT) {
-            points.splice(0, points.length - HISTORY_LIMIT);
-          }
-          next[process.pid] = points;
-        }
-        return next;
-      });
-    }
-
     async function refresh() {
       try {
-        const list = await invoke<ProcessSample[]>("get_processes");
-        applySample(list, Date.now());
-      } catch (error_) {
+        const sample = await fetchProcessSnapshot();
+        if (!cancelled) {
+          applySample(sample);
+        }
+      } catch (cause) {
         if (cancelled) {
           return;
         }
 
-        setStatus("error");
-        setError(error_ instanceof Error ? error_.message : String(error_));
+        setStreamError(errorMessage(cause));
       }
     }
 
-    void refresh();
-
     const interval = window.setInterval(() => {
       if (document.visibilityState === "hidden") {
+        return;
+      }
+
+      // The Rust sampler emits a sample every second. Poll only when the
+      // event stream has gone quiet, so the process list is not read twice.
+      if (Date.now() - lastEventAt.current < EVENT_QUIET_MS) {
         return;
       }
 
@@ -80,7 +105,10 @@ export function useProcesses() {
 
     let unlisten: (() => void) | undefined;
     void listen<ProcessListSample>("processes:sample", (event) => {
-      applySample(event.payload.processes, event.payload.sampledAt);
+      if (!cancelled) {
+        lastEventAt.current = Date.now();
+        applySample(event.payload);
+      }
     })
       .then((stop) => {
         if (cancelled) {
@@ -98,14 +126,22 @@ export function useProcesses() {
       window.clearInterval(interval);
       unlisten?.();
     };
-  }, [version]);
+  }, [applySample, version]);
+
+  const error = streamError ?? (data ? null : fetchError ? errorMessage(fetchError) : null);
+  const status: ProcessStreamStatus =
+    isLoading && !data ? "loading" : error ? "error" : data ? "live" : "loading";
 
   return {
-    processes,
+    processes: data?.processes ?? EMPTY_PROCESSES,
     processHistory: history,
-    sampledAt,
+    sampledAt: data?.sampledAt ?? null,
     status,
     error,
-    retry: () => setVersion((current) => current + 1),
+    retry: () => {
+      setStreamError(null);
+      setVersion((current) => current + 1);
+      void mutate();
+    },
   };
 }

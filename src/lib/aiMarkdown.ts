@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
+import { stripCitationMarkers } from "@/lib/format";
 import type { AiMessage } from "@/types/aiChat";
 
 export function conversationToMarkdown(messages: AiMessage[]): string {
@@ -8,7 +9,11 @@ export function conversationToMarkdown(messages: AiMessage[]): string {
     .map((message) => {
       const label = message.role === "user" ? "You" : "WIT-RCS";
       const model = message.role === "assistant" && message.model ? ` · ${message.model}` : "";
-      return `## ${label}${model}\n\n${message.content.trim()}`;
+      const content =
+        message.role === "assistant"
+          ? stripCitationMarkers(message.content)
+          : message.content;
+      return `## ${label}${model}\n\n${content.trim()}`;
     });
 
   return ["# WIT-RCS conversation", "", ...entries].join("\n\n");

@@ -2,16 +2,11 @@ import { useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import useSWR from "swr";
 
+import { errorMessage } from "@/lib/errors";
+import { SNAPSHOT_SWR_OPTIONS } from "@/lib/swr";
 import type { PowerSnapshot } from "@/types/power";
 
 export type PowerHistoryStatus = "loading" | "ready" | "error";
-
-const swrOptions = {
-  revalidateOnFocus: false,
-  revalidateOnReconnect: false,
-  revalidateIfStale: false,
-  dedupingInterval: 60_000,
-};
 
 export function usePowerHistory() {
   const {
@@ -22,7 +17,7 @@ export function usePowerHistory() {
   } = useSWR<PowerSnapshot>(
     "power_history",
     () => invoke<PowerSnapshot>("power_history"),
-    swrOptions,
+    SNAPSHOT_SWR_OPTIONS,
   );
 
   const refresh = useCallback(() => {
@@ -34,7 +29,7 @@ export function usePowerHistory() {
   return {
     snapshot: snapshot ?? null,
     status,
-    error: error instanceof Error ? error.message : error ? String(error) : null,
+    error: error ? errorMessage(error) : null,
     refresh,
   };
 }

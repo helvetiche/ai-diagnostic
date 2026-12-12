@@ -5,7 +5,8 @@ order. Update it before starting a new screen. Nothing here overrides
 [DESIGN.md](DESIGN.md); it only lists scope.
 
 Target for the first pass: the M0 slice from [BRAINSTORM.md](BRAINSTORM.md).
-1 domain (performance), read-only probes, tech mode, no fixes.
+1 domain (performance), read-only probes, tech mode, no fixes. The Ask AI
+action slice is separate in section 13.
 
 ## Platform scope
 
@@ -80,7 +81,8 @@ Evidence for and against, plus the recommendation.
 - Evidence list grouped by probe. Values in mono, copyable.
 - Related findings as links, no borders.
 - Recommendation block: steps, risk tier, reversible flag.
-- M0 shows steps only. No action buttons until the remediation framework exists.
+- M0 shows steps only. No action buttons on this screen until the remediation
+  framework exists. Ask AI actions are separate in section 13.
 
 ### 6. Employee mode
 
@@ -306,13 +308,89 @@ Windows service inventory plus basic service control.
 - Missing values show `—`. A WMI failure shows the Windows error and a retry.
   No demo data.
 
+### 12. Ask AI agent
+
+Context-aware investigation over the machine, with a visible tool trace. Full
+design in [AI-AGENT.md](AI-AGENT.md).
+
+- Tool calling, not one-shot chat. The model plans, calls probes, reads
+  evidence, and continues until it can answer or hits the budget. The read tools
+  are read-only; section 13 adds proposal-only service and process actions.
+- Every call is a step row with a formal label, state, duration, and result
+  summary. The trace stays available after the answer.
+- Tools read existing commands first: `logs_snapshot`, `list_services`,
+  `get_processes`, `power_history`, `thermal_history`. `check_binary_signatures`
+  and `battery_report` are the new probes, backed by WinVerifyTrust and
+  `powercfg /batteryreport /xml`. Service and process audits combine a list read
+  with one batched signature check so the model does not enumerate every row.
+- Battery health reads the Windows battery report for design and full-charge
+  capacity, cycle count, and active runtime estimates, then falls back to
+  `Win32_Battery` if the report fails.
+- No raw system commands. `start_service`, `stop_service`, `restart_service`,
+  and Configure commands are not direct tools. Section 13 gates service and
+  process actions behind a confirmation card.
+- The agent reports signature, path, and account facts. It never calls a binary
+  malicious and never claims a clean result proves the PC is clean.
+- No raw logs reach the model. Each tool returns a digest to the provider and
+  keeps the full shaped result local for `read_evidence`. Lists are aggregated,
+  ordered, and counted. Every truncated result states total, returned, and
+  dropped.
+- `read_evidence` reopens a named slice of an earlier result. Old tool digests
+  compact to a summary plus evidence id as the run grows.
+- Cache static inventory per run. Label cached evidence with its capture time.
+- The panel states which provider receives data and which categories are sent.
+  Identifiers are redacted by default.
+- Tool calling is required. A provider that rejects tools gets one labeled
+  fallback without tools and no trace.
+- Limits: 8 investigation rounds plus one final summary, 12 tool calls, 24k
+  input tokens per request, 6k history tokens, 30 s per read tool, 120 s per
+  provider request.
+- Output tokens default to Auto: the selected model's reported cap, clamped to
+  512-8192, or 4096 when the provider does not report one. A technician can pin
+  a number.
+- Transient provider failures retry up to 3 attempts. Read tools retry once.
+  Action tools never retry automatically.
+- Stop keeps completed steps and labels the answer as partial.
+
+### 13. Ask AI actions
+
+Service start, stop, and restart, plus process stop, proposed by the agent and
+approved by the technician. Full design in [AI-AGENT.md](AI-AGENT.md), Actions.
+
+- The model calls `service_action` or `stop_process`, which only propose. Nothing
+  runs until the technician clicks the confirmation button.
+- Service preflight reads `list_services` fresh, resolves the exact name or
+  display name, and refuses protected services for stop or restart, non-stoppable
+  services, disabled services for start, paused or transitioning services, and
+  no-ops.
+- Process preflight reads `get_processes` fresh and requires an exact PID. It
+  refuses protected, self, missing, reused, or already-exited processes.
+- The confirmation card names the target and action. The action button and Deny
+  are the only choices. A progress bar shows the remaining approval time.
+- On approve, the app re-reads the target and re-runs the preflight. If the state
+  changed, the target disappeared, or the re-read fails, nothing runs.
+- Execution uses `start_service`, `stop_service`, `restart_service`, or
+  `terminate_process`. The app re-reads the target and reports the verified
+  state.
+- The Processes screen has a row stop button that uses the same
+  `terminate_process` command. Protected rows are disabled.
+- Deny, a 2 minute timeout, closing the panel, or changing conversation cancels
+  the proposal and changes nothing. The model is told.
+- Every decision, refusal, and result appends one JSON object to
+  `%LOCALAPPDATA%\WIT-RCS\actions.jsonl`.
+- Limits: 3 action tool calls per run, 180 s per action tool, 120 s per
+  confirmation.
+- No PC restart, shutdown, driver install, registry edit, or file deletion.
+- Other Configure actions follow in a later slice with the same proposal and
+  confirmation pattern.
+
 ## Screens explicitly out of scope for this pass
 
 - Export and evidence pack (M2)
-- Fix actions, dry-run, rollback, audit log (M3)
+- Generic fix actions, dry-run, rollback (M3)
 - Baseline and diff (M5)
 - History, settings, onboarding, update flow
-- Any AI explanation surface
+- AI actions beyond service start, stop, restart, and process stop
 
 ## Data shapes to settle before screen 4
 

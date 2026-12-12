@@ -1,3 +1,5 @@
+mod actions;
+mod battery;
 mod configure;
 mod connection;
 mod devices;
@@ -6,8 +8,11 @@ mod logs;
 mod network;
 mod power;
 mod printers;
+mod process_actions;
+mod process_icons;
 mod resources;
 mod services;
+mod signatures;
 mod thermal;
 mod transfer;
 
@@ -65,16 +70,22 @@ pub fn run() {
             resources::resource_history,
             resources::get_processes,
             resources::set_resource_streaming,
+            process_icons::get_process_icon,
+            process_actions::terminate_process,
             services::list_services,
             services::start_service,
             services::stop_service,
             services::restart_service,
             logs::logs_bitlocker,
             logs::logs_snapshot,
+            battery::battery_report,
             power::power_history,
             thermal::thermal_history,
             thermal::recheck_thermals,
+            signatures::check_signatures,
+            actions::log_action,
             llm::ai_chat,
+            llm::ai_models,
             llm::save_markdown,
         ])
         .run(tauri::generate_context!())

@@ -1,25 +1,36 @@
 import { ArrowsClockwiseIcon, EyeIcon, EyeSlashIcon } from "@phosphor-icons/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Button } from "@/components/primitives/Button";
 import {
   AI_PROVIDER_ORDER,
   AI_PROVIDERS,
+  MAX_MAX_TOKENS,
+  MIN_MAX_TOKENS,
   activeProvider,
   fetchAiModels,
+  resolveMaxTokens,
   updateActiveProvider,
   useAiConfig,
 } from "@/lib/aiConfig";
+import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
 export function AiSettingsFields() {
   const { config, setConfig } = useAiConfig();
   const provider = AI_PROVIDERS[config.provider];
   const settings = activeProvider(config);
+  const isAuto = config.maxTokens === "auto";
+  const autoTokens = resolveMaxTokens({ ...config, maxTokens: "auto" });
   const [showKey, setShowKey] = useState(false);
   const [fetching, setFetching] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [statusError, setStatusError] = useState(false);
+
+  // A key revealed for one provider should not stay visible after switching.
+  useEffect(() => {
+    setShowKey(false);
+  }, [config.provider]);
 
   async function refreshModels() {
     const providerId = config.provider;
@@ -51,7 +62,7 @@ export function AiSettingsFields() {
       setStatus(`Loaded ${models.length} models from ${target.label}.`);
     } catch (cause) {
       setStatusError(true);
-      setStatus(cause instanceof Error ? cause.message : String(cause));
+      setStatus(errorMessage(cause));
     } finally {
       setFetching(false);
     }
@@ -195,16 +206,36 @@ export function AiSettingsFields() {
           />
         </label>
 
-        <label className="flex flex-col gap-1.5">
-          <span className="font-mono text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
-            Max tokens
-          </span>
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="ai-max-tokens"
+              className="font-mono text-[10px] font-semibold tracking-wide text-muted-foreground uppercase"
+            >
+              Max tokens
+            </label>
+            <button
+              type="button"
+              aria-pressed={isAuto}
+              onClick={() => setConfig({ ...config, maxTokens: isAuto ? autoTokens : "auto" })}
+              className={cn(
+                "inline-flex h-6 items-center border px-2 font-mono text-[9px] tracking-wide uppercase transition-colors duration-[120ms] ease-soft focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                isAuto
+                  ? "border-primary bg-primary/10 text-primary"
+                  : "border-border text-muted-foreground hover:bg-surface-muted hover:text-foreground",
+              )}
+            >
+              Auto
+            </button>
+          </div>
           <input
+            id="ai-max-tokens"
             type="number"
-            min={64}
-            max={8192}
+            min={MIN_MAX_TOKENS}
+            max={MAX_MAX_TOKENS}
             step={64}
-            value={config.maxTokens}
+            value={isAuto ? autoTokens : config.maxTokens}
+            disabled={isAuto}
             onChange={(event) => {
               const raw = event.target.value;
               if (raw.trim() === "") {
@@ -216,16 +247,68 @@ export function AiSettingsFields() {
               }
               setConfig({ ...config, maxTokens: parsed });
             }}
-            className="w-full border border-border bg-surface-muted px-3 py-2 font-mono text-[11px] text-foreground focus:ring-2 focus:ring-ring focus:outline-none"
+            onBlur={() => {
+              if (typeof config.maxTokens !== "number") {
+                return;
+              }
+              const clamped = Math.min(
+                MAX_MAX_TOKENS,
+                Math.max(MIN_MAX_TOKENS, Math.round(config.maxTokens)),
+              );
+              if (clamped !== config.maxTokens) {
+                setConfig({ ...config, maxTokens: clamped });
+              }
+            }}
+            className="w-full border border-border bg-surface-muted px-3 py-2 font-mono text-[11px] text-foreground focus:ring-2 focus:ring-ring focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
           />
-        </label>
+        </div>
+        <p className="text-[10px] leading-4 text-muted-foreground">
+          {isAuto
+            ? `Auto uses up to ${autoTokens.toLocaleString()} tokens for this model.`
+            : `Includes reasoning tokens. Minimum ${MIN_MAX_TOKENS}.`}
+        </p>
+
+        <div className="flex items-start justify-between gap-3 border-t border-border-subtle pt-3">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="font-mono text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+              Auto mode
+            </span>
+            <span className="text-[10px] leading-4 text-muted-foreground">
+              {config.autoApprove
+                ? "Validated actions run without the approval card."
+                : "Actions ask for approval before they run."}
+            </span>
+            {config.autoApprove ? (
+              <span className="text-[10px] leading-4 text-warning">
+                Protected targets are still refused. Every decision is logged locally.
+              </span>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={config.autoApprove}
+            aria-label="Auto mode"
+            onClick={() => setConfig({ ...config, autoApprove: !config.autoApprove })}
+            className={cn(
+              "inline-flex h-6 shrink-0 items-center border px-2 font-mono text-[9px] tracking-wide uppercase transition-colors duration-[120ms] ease-soft focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+              config.autoApprove
+                ? "border-warning/60 bg-warning/10 text-warning"
+                : "border-border text-muted-foreground hover:bg-surface-muted hover:text-foreground",
+            )}
+          >
+            {config.autoApprove ? "On" : "Off"}
+          </button>
+        </div>
       </div>
 
       <p
         className={`text-[11px] leading-4 ${statusError ? "text-critical" : "text-muted-foreground"}`}
       >
         {status ??
-          "Saved locally in this app. The key is sent only to the selected provider."}
+          (provider.transport === "native"
+            ? "Saved locally. Leave the key blank to use the OpenCode key already signed in on this PC."
+            : "Saved locally in this app. The key is sent only to the selected provider.")}
       </p>
     </div>
   );

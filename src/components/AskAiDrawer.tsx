@@ -14,7 +14,10 @@ import {
 } from "@phosphor-icons/react";
 import {
   memo,
+  useCallback,
   useEffect,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -24,11 +27,30 @@ import {
   type SetStateAction,
 } from "react";
 
-import { TypewriterText } from "@/components/TypewriterText";
+import {
+  ACTION_CONFIRM_TIMEOUT_MS,
+  ActionConfirmation,
+} from "@/components/agent/ActionConfirmation";
+import { StepTrace } from "@/components/agent/StepTrace";
+import BorderGlow from "@/components/BorderGlow";
+import { MarkdownText } from "@/components/MarkdownText";
 import { SessionDrawer } from "@/components/SessionDrawer";
 import { Button } from "@/components/primitives/Button";
-import { requestChatReply, type ChatTurn } from "@/lib/aiChat";
+import { runAgent } from "@/lib/agent/run";
+import { upsertStep } from "@/lib/agent/steps";
+import {
+  ChatCancelledError,
+  generateConversationTitle,
+  type ChatTurn,
+} from "@/lib/aiChat";
+import {
+  loadChatState,
+  saveChatState,
+  type PersistedChatState,
+} from "@/lib/aiChatStore";
 import { saveConversationMarkdown } from "@/lib/aiMarkdown";
+import { errorMessage } from "@/lib/errors";
+import { stripCitationMarkers } from "@/lib/format";
 import {
   activeProvider,
   AI_PROVIDERS,
@@ -38,38 +60,47 @@ import {
   type AiModel,
 } from "@/lib/aiConfig";
 import { cn } from "@/lib/utils";
-import type { AiConversation, AiMessage } from "@/types/aiChat";
+import type {
+  ActionProposal,
+  AgentStep,
+  AiConversation,
+  AiMessage,
+  ConfirmationResult,
+} from "@/types/aiChat";
 
 const SUGGESTIONS = [
-  "What is my PC Specifications",
-  "Is my battery healthy?",
-  "Why did my PC crash?",
-  "Show recent reliability events",
+  "What is my battery health?",
+  "What are the specs of this PC?",
+  "Is anything suspicious in my services?",
+  "Review my recent logs",
 ] as const;
 
 const MAX_VISIBLE_TABS = 3;
-const AI_REQUEST_TIMEOUT_MS = 130_000;
+const MESSAGE_PAGE_EXCHANGES = 5;
+const NEW_CONVERSATION_TITLE = "New chat";
+const TITLE_REQUEST_TIMEOUT_MS = 30_000;
 
-function withTimeout<T>(promise: Promise<T>, label: string, timeoutMs: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = window.setTimeout(
-      () => reject(new Error(`${label} timed out. Restart the app and try again.`)),
-      timeoutMs,
-    );
-    promise.then(
-      (value) => {
-        window.clearTimeout(timer);
-        resolve(value);
-      },
-      (error: unknown) => {
-        window.clearTimeout(timer);
-        reject(error);
-      },
-    );
-  });
+function sliceLastExchanges(messages: AiMessage[], exchanges: number): AiMessage[] {
+  let seen = 0;
+
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index].role !== "user") {
+      continue;
+    }
+
+    seen += 1;
+    if (seen >= exchanges) {
+      return messages.slice(index);
+    }
+  }
+
+  return messages;
 }
 
-type MessageSetter = Dispatch<SetStateAction<AiMessage[]>>;
+type MessageSetter = (
+  update: SetStateAction<AiMessage[]>,
+  targetConversationId?: string | null,
+) => void;
 type ConversationSetter = Dispatch<SetStateAction<AiConversation[]>>;
 type NullableStringSetter = Dispatch<SetStateAction<string | null>>;
 type BooleanSetter = Dispatch<SetStateAction<boolean>>;
@@ -78,13 +109,19 @@ function formatMessageTime(createdAt: number): string {
   return new Date(createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
-function toTopicTitle(text: string): string {
-  const clean = text.replace(/\s+/g, " ").trim();
-  const short = clean.slice(0, 36);
-  return short.length < clean.length ? `${short}…` : short;
+function formatTokenCount(value: number): string {
+  return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value);
 }
 
 const ChatMessageRow = memo(function ChatMessageRow({ message }: { message: AiMessage }) {
+  const tokens = message.usage?.totalTokens ?? message.tokens;
+  const promptTokens = message.usage?.promptTokens;
+  const completionTokens = message.usage?.completionTokens;
+  const tokenDetail =
+    typeof promptTokens === "number" && typeof completionTokens === "number"
+      ? ` (${formatTokenCount(promptTokens)} in / ${formatTokenCount(completionTokens)} out)`
+      : "";
+
   return (
     <div
       className={cn(
@@ -92,25 +129,37 @@ const ChatMessageRow = memo(function ChatMessageRow({ message }: { message: AiMe
         message.role === "user" ? "items-end" : "items-start",
       )}
     >
+      {message.role === "assistant" && message.steps && message.steps.length > 0 ? (
+        <StepTrace steps={message.steps} />
+      ) : null}
+
       <div
         className={cn(
-          "max-w-[85%] px-3 py-2 text-[12px] leading-5",
+          "max-w-[85%] px-3 py-2 text-[12px] leading-5 break-words",
           message.role === "user"
             ? "bg-primary text-primary-foreground"
             : "font-sans text-foreground",
         )}
       >
         {message.role === "assistant" ? (
-          <TypewriterText text={message.content} stagger={8} className="font-mono" />
+          <MarkdownText text={stripCitationMarkers(message.content)} />
         ) : (
           <span className="font-sans whitespace-pre-wrap">{message.content}</span>
         )}
       </div>
-      <span className="font-mono text-[9px] text-muted-foreground">
+
+      {message.notice ? (
+        <p className="max-w-[85%] font-mono text-[9px] leading-4 break-words text-warning">
+          {message.notice}
+        </p>
+      ) : null}
+
+      <span className="font-mono text-[9px] text-muted-foreground tabular-nums">
         {formatMessageTime(message.createdAt)}
-        {message.role === "assistant" && typeof message.tokens === "number"
-          ? ` · ${message.tokens.toLocaleString()} tokens`
+        {message.role === "assistant"
+          ? ` · ${typeof tokens === "number" ? tokens.toLocaleString() : "—"} tokens${tokenDetail}`
           : ""}
+        {message.partial ? " · partial" : ""}
       </span>
     </div>
   );
@@ -127,7 +176,7 @@ async function saveConversationMessages(
     const path = await saveConversationMarkdown(messages);
     setSaveStatus(`Saved to ${path}`);
   } catch (cause) {
-    setSaveStatus(cause instanceof Error ? cause.message : String(cause));
+    setSaveStatus(errorMessage(cause));
   }
 }
 
@@ -137,7 +186,7 @@ function makeLocalConversation(): AiConversation {
   const now = Date.now();
   return {
     id: `local-${now}-${Math.random().toString(36).slice(2, 8)}`,
-    title: "Current chat",
+    title: NEW_CONVERSATION_TITLE,
     contextKey: LOCAL_CONTEXT_KEY,
     createdAt: now,
     updatedAt: now,
@@ -146,22 +195,72 @@ function makeLocalConversation(): AiConversation {
 }
 
 /**
- * Conversation state lives only in React. There is no memory system, so
- * opening Ask AI and sending a message never touch SQLite or Tauri.
+ * Conversation state hydrates from local storage and writes back on change.
+ * The agent's read-only probes still go through Tauri commands.
  */
 function useConversationState() {
-  const [conversations, setConversations] = useState<AiConversation[]>(() => [
-    makeLocalConversation(),
-  ]);
-  const [conversationId, setConversationId] = useState<string | null>(
-    () => conversations[0]?.id ?? null,
-  );
+  const [snapshot] = useState(loadChatState);
+  const [conversations, setConversations] = useState<AiConversation[]>(() => {
+    const saved = snapshot?.conversations ?? [];
+    return saved.length > 0 ? saved : [makeLocalConversation()];
+  });
+  const [conversationId, setConversationId] = useState<string | null>(() => {
+    const savedId = snapshot?.activeConversationId ?? null;
+    if (savedId && conversations.some((conversation) => conversation.id === savedId)) {
+      return savedId;
+    }
+    return conversations[0]?.id ?? null;
+  });
   const conversationIdRef = useRef<string | null>(conversationId);
-  const [messages, setMessages] = useState<AiMessage[]>([]);
+  const pendingSaveRef = useRef<PersistedChatState | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+  const [allMessages, setAllMessages] = useState<AiMessage[]>(() => {
+    const ids = new Set(conversations.map((conversation) => conversation.id));
+    return (snapshot?.messages ?? []).filter((message) => ids.has(message.conversationId));
+  });
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
   const [sessionsOpen, setSessionsOpen] = useState(false);
+  const messages = useMemo(
+    () => allMessages.filter((message) => message.conversationId === conversationId),
+    [allMessages, conversationId],
+  );
+
+  useEffect(() => {
+    pendingSaveRef.current = {
+      version: 1,
+      activeConversationId: conversationId,
+      conversations,
+      messages: allMessages,
+    };
+
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+
+    // A full snapshot is a few MB with many conversations. Persist after the
+    // UI settles instead of serializing on every streamed message.
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      if (pendingSaveRef.current) {
+        saveChatState(pendingSaveRef.current);
+      }
+    }, 300);
+  }, [conversationId, conversations, allMessages]);
+
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      if (pendingSaveRef.current) {
+        saveChatState(pendingSaveRef.current);
+        pendingSaveRef.current = null;
+      }
+    };
+  }, []);
 
   function setActiveConversationId(id: string | null) {
     conversationIdRef.current = id;
@@ -172,18 +271,30 @@ function useConversationState() {
     return conversationIdRef.current;
   }
 
+  function setMessages(
+    update: SetStateAction<AiMessage[]>,
+    targetId: string | null = conversationIdRef.current,
+  ) {
+    setAllMessages(update);
+    if (targetId) {
+      setConversations((prev) =>
+        prev.map((conversation) =>
+          conversation.id === targetId ? { ...conversation, updatedAt: Date.now() } : conversation,
+        ),
+      );
+    }
+  }
+
   function activateConversation(id: string) {
     setActiveConversationId(id);
-    setMessages([]);
     setError(null);
     setSaveStatus(null);
   }
 
   function newConversation() {
     const conv = makeLocalConversation();
-    setConversations([conv]);
+    setConversations((prev) => [...prev, conv]);
     setActiveConversationId(conv.id);
-    setMessages([]);
     setError(null);
     setSaveStatus(null);
   }
@@ -191,6 +302,7 @@ function useConversationState() {
   function deleteConversation(id: string) {
     const remaining = conversations.filter((conversation) => conversation.id !== id);
     setConversations(remaining);
+    setAllMessages((prev) => prev.filter((message) => message.conversationId !== id));
     if (id === conversationId) {
       if (remaining.length > 0) {
         activateConversation(remaining[0].id);
@@ -225,10 +337,12 @@ function useConversationState() {
   };
 }
 
-function useChatSubmit({
+function useAgentRun({
   config,
+  conversations,
   messages,
   sending,
+  screen,
   getActiveConversationId,
   setConversations,
   setMessages,
@@ -236,8 +350,10 @@ function useChatSubmit({
   setSending,
 }: {
   config: AiConfig;
+  conversations: AiConversation[];
   messages: AiMessage[];
   sending: boolean;
+  screen: string;
   getActiveConversationId: () => string | null;
   setConversations: ConversationSetter;
   setMessages: MessageSetter;
@@ -245,17 +361,140 @@ function useChatSubmit({
   setSending: BooleanSetter;
 }) {
   const [query, setQuery] = useState("");
+  const [liveSteps, setLiveSteps] = useState<AgentStep[]>([]);
+  const [liveVersion, setLiveVersion] = useState(0);
+  const [pendingAction, setPendingAction] = useState<ActionProposal | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const runningRef = useRef(false);
+  const runTokenRef = useRef(0);
+  const titleRequestsRef = useRef<Set<string>>(new Set());
+  const pendingActionRef = useRef<{
+    resolve: (result: ConfirmationResult) => void;
+    timer: number;
+  } | null>(null);
+
+  const settlePendingAction = useCallback((result: ConfirmationResult) => {
+    const pending = pendingActionRef.current;
+    if (!pending) {
+      return;
+    }
+
+    window.clearTimeout(pending.timer);
+    pendingActionRef.current = null;
+    setPendingAction(null);
+    pending.resolve(result);
+  }, []);
+
+  function requestConfirmation(
+    proposal: ActionProposal,
+    autoApprove: boolean,
+  ): Promise<ConfirmationResult> {
+    return new Promise<ConfirmationResult>((resolve) => {
+      // After Stop the ref is null; a proposal that arrives late must never
+      // show a card for a run that no longer exists.
+      if (!abortRef.current || abortRef.current.signal.aborted) {
+        resolve({ approved: false, reason: "cancelled" });
+        return;
+      }
+      if (autoApprove) {
+        resolve({ approved: true, reason: "approved" });
+        return;
+      }
+      if (pendingActionRef.current) {
+        resolve({ approved: false, reason: "cancelled" });
+        return;
+      }
+
+      const timer = window.setTimeout(() => {
+        pendingActionRef.current = null;
+        setPendingAction(null);
+        resolve({ approved: false, reason: "timeout" });
+      }, ACTION_CONFIRM_TIMEOUT_MS);
+
+      pendingActionRef.current = { resolve, timer };
+      setPendingAction(proposal);
+    });
+  }
+
+  function approveAction() {
+    settlePendingAction({ approved: true, reason: "approved" });
+  }
+
+  function denyAction() {
+    settlePendingAction({ approved: false, reason: "denied" });
+  }
+
+  const stop = useCallback(() => {
+    runningRef.current = false;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    settlePendingAction({ approved: false, reason: "cancelled" });
+    setSending(false);
+    setLiveSteps([]);
+  }, [settlePendingAction, setSending]);
+
+  function clearLiveSteps() {
+    setLiveSteps([]);
+  }
+
+  async function generateTitle(conversationId: string, question: string, answer: string) {
+    if (titleRequestsRef.current.has(conversationId)) {
+      return;
+    }
+
+    titleRequestsRef.current.add(conversationId);
+
+    try {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), TITLE_REQUEST_TIMEOUT_MS);
+
+        try {
+          const title = await generateConversationTitle(config, question, answer, {
+            signal: controller.signal,
+          });
+          if (title) {
+            setConversations((prev) =>
+              prev.map((conversation) =>
+                conversation.id === conversationId &&
+                conversation.title === NEW_CONVERSATION_TITLE
+                  ? { ...conversation, title, updatedAt: Date.now() }
+                  : conversation,
+              ),
+            );
+            return;
+          }
+        } catch {
+          // Retry once below. Titles are best effort.
+        } finally {
+          window.clearTimeout(timer);
+        }
+
+        if (attempt === 0) {
+          await new Promise((resolve) => window.setTimeout(resolve, 1_200));
+        }
+      }
+    } finally {
+      titleRequestsRef.current.delete(conversationId);
+    }
+  }
 
   async function handleSubmit(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
     const text = query.trim();
-    if (!text || sending) {
+    if (!text || sending || runningRef.current) {
       return;
     }
 
+    const runToken = runTokenRef.current + 1;
+    runTokenRef.current = runToken;
+    runningRef.current = true;
     setQuery("");
     setError(null);
     setSending(true);
+    setLiveSteps([]);
+    setLiveVersion(0);
+    settlePendingAction({ approved: false, reason: "cancelled" });
 
     const userMessage: AiMessage = {
       id: `local-${Date.now()}-u`,
@@ -266,66 +505,177 @@ function useChatSubmit({
       tokens: null,
       createdAt: Date.now(),
     };
-    setMessages((prev) => [...prev, userMessage]);
+    setMessages((prev) => [...prev, userMessage], userMessage.conversationId);
 
     const history: ChatTurn[] = messages
       .slice(-20)
       .filter((message) => message.role === "user" || message.role === "assistant")
       .map((message) => ({
         role: message.role as ChatTurn["role"],
-        content: message.content,
+        content:
+          message.role === "assistant"
+            ? stripCitationMarkers(message.content)
+            : message.content,
       }));
 
-    const title = messages.length === 0 ? toTopicTitle(text) : null;
     const targetConversationId = getActiveConversationId();
     const requestedModel = activeProvider(config).model;
+    const autoApprove = config.autoApprove;
+    const targetConversation = conversations.find(
+      (item) => item.id === targetConversationId,
+    );
+    const needsTitle =
+      targetConversation !== undefined && targetConversation.title === NEW_CONVERSATION_TITLE;
+    const firstQuestion = messages.find((message) => message.role === "user")?.content ?? text;
 
-    if (title && targetConversationId) {
-      setConversations((prev) =>
-        prev.map((conversation) =>
-          conversation.id === targetConversationId ? { ...conversation, title } : conversation,
-        ),
-      );
-    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+    let steps: AgentStep[] = [];
 
     try {
-      const reply = await withTimeout(
-        requestChatReply(
-          config,
-          [...history, { role: "user", content: text }],
-          targetConversationId ?? undefined,
-        ),
-        "AI request",
-        AI_REQUEST_TIMEOUT_MS,
-      );
+      const result = await runAgent({
+        config,
+        history,
+        question: text,
+        screen,
+        autoApprove,
+        signal: controller.signal,
+        onStep: (step) => {
+          if (
+            runTokenRef.current !== runToken ||
+            getActiveConversationId() !== targetConversationId
+          ) {
+            return;
+          }
+          steps = upsertStep(steps, step);
+          setLiveSteps(steps);
+          setLiveVersion((value) => value + 1);
+        },
+        onConfirm: (proposal) => requestConfirmation(proposal, autoApprove),
+      });
 
-      if (getActiveConversationId() !== targetConversationId) {
+      if (runTokenRef.current !== runToken) {
         return;
       }
 
-      const content = reply || "(no response)";
       const assistantMessage: AiMessage = {
         id: `local-${Date.now()}-a`,
         conversationId: targetConversationId ?? "local",
         role: "assistant",
-        content,
+        content: result.content || "(no response)",
         model: requestedModel,
-        tokens: null,
+        tokens: result.usage.totalTokens,
         createdAt: Date.now(),
+        steps: result.steps,
+        usage: result.usage,
+        partial: result.partial,
+        notice: result.notice,
       };
-      setMessages((prev) => [...prev, assistantMessage]);
-    } catch (err) {
+      // The answer belongs to the conversation that asked. Switching tabs
+      // stops the live trace; it must not drop the completed answer.
+      setMessages((prev) => [...prev, assistantMessage], targetConversationId);
       if (getActiveConversationId() === targetConversationId) {
-        setError(err instanceof Error ? err.message : String(err));
+        setLiveSteps([]);
+      }
+
+      if (needsTitle && targetConversationId) {
+        void generateTitle(targetConversationId, firstQuestion, result.content);
+      }
+    } catch (err) {
+      if (runTokenRef.current !== runToken) {
+        return;
+      }
+
+      const stillActive = getActiveConversationId() === targetConversationId;
+      const messageText = errorMessage(err);
+
+      if (err instanceof ChatCancelledError) {
+        const stoppedSteps = steps.map((step) =>
+          step.status === "running"
+            ? {
+                ...step,
+                status: "failed" as const,
+                endedAt: Date.now(),
+                summary: null,
+                error: "Stopped",
+              }
+            : step,
+        );
+
+        setMessages(
+          (prev) => [
+            ...prev,
+            {
+              id: `local-${Date.now()}-stopped`,
+              conversationId: targetConversationId ?? "local",
+              role: "assistant",
+              content:
+                stoppedSteps.length > 0
+                  ? "Stopped before a summary. The completed steps are above."
+                  : "Stopped before the investigation started.",
+              model: requestedModel,
+              tokens: null,
+              createdAt: Date.now(),
+              steps: stoppedSteps,
+              partial: true,
+              notice: "Stopped by the technician.",
+            },
+          ],
+          targetConversationId,
+        );
+        if (stillActive) {
+          setLiveSteps([]);
+        }
+        return;
+      }
+
+      if (stillActive) {
+        setLiveSteps([]);
+        setError(messageText);
         setQuery(text);
         setMessages((prev) => prev.filter((message) => message.id !== userMessage.id));
+      } else {
+        // Keep the question and the failure with the conversation that asked.
+        setMessages(
+          (prev) => [
+            ...prev,
+            {
+              id: `local-${Date.now()}-error`,
+              conversationId: targetConversationId ?? "local",
+              role: "assistant",
+              content: "The investigation failed before an answer.",
+              model: requestedModel,
+              tokens: null,
+              createdAt: Date.now(),
+              partial: true,
+              notice: messageText,
+            },
+          ],
+          targetConversationId,
+        );
       }
     } finally {
-      setSending(false);
+      if (runTokenRef.current === runToken) {
+        settlePendingAction({ approved: false, reason: "cancelled" });
+        runningRef.current = false;
+        abortRef.current = null;
+        setSending(false);
+      }
     }
   }
 
-  return { query, setQuery, handleSubmit };
+  return {
+    query,
+    setQuery,
+    handleSubmit,
+    liveSteps,
+    liveVersion,
+    pendingAction,
+    approveAction,
+    denyAction,
+    stop,
+    clearLiveSteps,
+  };
 }
 
 function useEscapeDismiss({
@@ -370,6 +720,7 @@ function useAutoScroll(
   listRef: RefObject<HTMLDivElement | null>,
   messages: AiMessage[],
   sending: boolean,
+  tick: number,
 ) {
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -383,7 +734,7 @@ function useAutoScroll(
       }
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [listRef, messages, sending]);
+  }, [listRef, messages, sending, tick]);
 }
 
 function SessionTabs({
@@ -392,15 +743,17 @@ function SessionTabs({
   hiddenCount,
   onSelect,
   onShowAll,
+  onNew,
 }: {
   conversations: AiConversation[];
   activeId: string | null;
   hiddenCount: number;
   onSelect: (id: string) => void;
   onShowAll: () => void;
+  onNew: () => void;
 }) {
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto">
+    <div className="relative z-10 flex min-w-0 flex-1 items-end gap-1 overflow-x-auto">
       {conversations.map((conversation) => {
         const isActive = conversation.id === activeId;
         return (
@@ -410,14 +763,17 @@ function SessionTabs({
             onClick={() => onSelect(conversation.id)}
             aria-current={isActive ? "page" : undefined}
             className={cn(
-              "flex shrink-0 items-center gap-1.5 border px-2.5 py-1 font-mono text-[10px] transition-colors duration-[120ms] ease-soft",
+              "relative flex h-8 shrink-0 items-center gap-1.5 border px-3 font-mono text-[10px] transition-colors duration-[120ms] ease-soft",
               isActive
-                ? "border-primary/40 bg-primary/10 text-foreground"
-                : "border-transparent text-muted-foreground hover:bg-surface-muted hover:text-foreground",
+                ? "border-border border-b-0 bg-surface text-foreground"
+                : "border-transparent text-muted-foreground hover:bg-surface/60 hover:text-foreground",
             )}
           >
+            {isActive ? (
+              <span aria-hidden="true" className="absolute inset-x-0 top-0 h-px bg-primary" />
+            ) : null}
             <ChatCircleTextIcon size={11} className="shrink-0" aria-hidden="true" />
-            <span className="truncate">{conversation.title}</span>
+            <span className="max-w-[160px] truncate">{conversation.title}</span>
           </button>
         );
       })}
@@ -426,11 +782,20 @@ function SessionTabs({
           type="button"
           onClick={onShowAll}
           aria-label={`Show ${hiddenCount} more sessions`}
-          className="flex shrink-0 items-center gap-1.5 border border-border px-2.5 py-1 font-mono text-[10px] text-muted-foreground transition-colors duration-[120ms] ease-soft hover:bg-surface-muted hover:text-foreground"
+          className="flex h-8 shrink-0 items-center gap-1.5 border border-transparent px-2 font-mono text-[10px] text-muted-foreground transition-colors duration-[120ms] ease-soft hover:bg-surface/60 hover:text-foreground"
         >
           <SquaresFourIcon size={11} aria-hidden="true" />+{hiddenCount}
         </button>
       ) : null}
+      <button
+        type="button"
+        onClick={onNew}
+        aria-label="New conversation"
+        title="New conversation"
+        className="flex size-8 shrink-0 items-center justify-center border border-transparent text-muted-foreground transition-colors duration-[120ms] ease-soft hover:bg-surface/60 hover:text-foreground"
+      >
+        <PlusIcon size={12} weight="bold" aria-hidden="true" />
+      </button>
     </div>
   );
 }
@@ -438,39 +803,29 @@ function SessionTabs({
 function PanelActions({
   canSave,
   onSave,
-  onNew,
   onClose,
 }: {
   canSave: boolean;
   onSave: () => void;
-  onNew: () => void;
   onClose: () => void;
 }) {
   return (
-    <div className="flex items-center gap-2">
+    <div className="relative z-10 flex h-8 shrink-0 items-center gap-1">
       <button
         type="button"
         onClick={onSave}
         aria-label="Save conversation as Markdown"
         title="Save as Markdown"
         disabled={!canSave}
-        className="text-muted-foreground transition-colors duration-[120ms] ease-soft hover:text-foreground disabled:pointer-events-none disabled:opacity-45"
+        className="flex size-8 items-center justify-center text-muted-foreground transition-colors duration-[120ms] ease-soft hover:bg-surface/60 hover:text-foreground disabled:pointer-events-none disabled:opacity-45"
       >
         <DownloadSimpleIcon size={14} aria-hidden="true" />
       </button>
       <button
         type="button"
-        onClick={onNew}
-        aria-label="New conversation"
-        className="text-muted-foreground transition-colors duration-[120ms] ease-soft hover:text-foreground"
-      >
-        <PlusIcon size={14} weight="bold" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
         onClick={onClose}
         aria-label="Close Ask AI"
-        className="text-muted-foreground transition-colors duration-[120ms] ease-soft hover:text-foreground"
+        className="flex size-8 items-center justify-center text-muted-foreground transition-colors duration-[120ms] ease-soft hover:bg-surface/60 hover:text-foreground"
       >
         <XIcon size={14} weight="fill" aria-hidden="true" />
       </button>
@@ -483,6 +838,7 @@ function AskAiHeader({
   activeId,
   hiddenCount,
   canSave,
+  autoApprove,
   onSelect,
   onShowAll,
   onSave,
@@ -493,6 +849,7 @@ function AskAiHeader({
   activeId: string | null;
   hiddenCount: number;
   canSave: boolean;
+  autoApprove: boolean;
   onSelect: (id: string) => void;
   onShowAll: () => void;
   onSave: () => void;
@@ -500,15 +857,28 @@ function AskAiHeader({
   onClose: () => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-2 px-4 py-2.5 sm:px-6">
+    <div className="relative flex items-end gap-2 bg-surface-muted px-2 pt-2">
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-border"
+      />
       <SessionTabs
         conversations={conversations}
         activeId={activeId}
         hiddenCount={hiddenCount}
         onSelect={onSelect}
         onShowAll={onShowAll}
+        onNew={onNew}
       />
-      <PanelActions canSave={canSave} onSave={onSave} onNew={onNew} onClose={onClose} />
+      {autoApprove ? (
+        <span
+          title="Auto mode: validated actions run without approval"
+          className="relative z-10 mb-1 inline-flex h-6 shrink-0 items-center border border-warning/40 bg-warning/10 px-1.5 font-mono text-[9px] tracking-wide text-warning uppercase"
+        >
+          Auto
+        </span>
+      ) : null}
+      <PanelActions canSave={canSave} onSave={onSave} onClose={onClose} />
     </div>
   );
 }
@@ -543,41 +913,54 @@ function SuggestionGrid({ onPick }: { onPick: (suggestion: string) => void }) {
 function MessageList({
   listRef,
   messages,
+  hasEarlier,
+  onLoadEarlier,
   sending,
+  liveSteps,
   error,
   saveStatus,
   onPickSuggestion,
+  onStop,
 }: {
   listRef: RefObject<HTMLDivElement | null>;
   messages: AiMessage[];
+  hasEarlier: boolean;
+  onLoadEarlier: () => void;
   sending: boolean;
+  liveSteps: AgentStep[];
   error: string | null;
   saveStatus: string | null;
   onPickSuggestion: (suggestion: string) => void;
+  onStop: () => void;
 }) {
   return (
-    <div ref={listRef} className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
+    <div ref={listRef} className="flex-1 overflow-y-auto overscroll-contain px-4 py-4">
       {messages.length === 0 && !sending ? (
         <SuggestionGrid onPick={onPickSuggestion} />
       ) : (
-        <div className="mx-auto flex w-full max-w-[760px] flex-col gap-3">
+        <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-3">
+          {hasEarlier ? (
+            <button
+              type="button"
+              onClick={onLoadEarlier}
+              className="mx-auto min-h-8 font-mono text-[9px] tracking-wide text-muted-foreground uppercase transition-colors duration-[120ms] ease-soft hover:text-foreground"
+            >
+              Load earlier messages
+            </button>
+          ) : null}
           {messages.map((m) => (
             <ChatMessageRow key={m.id} message={m} />
           ))}
-          {sending ? (
-            <p
-              className="self-start font-mono text-[10px] text-muted-foreground"
-              role="status"
-              aria-live="polite"
-            >
-              <TypewriterText text="Waiting for response…" stagger={40} className="font-mono" />
-            </p>
+          {sending || liveSteps.length > 0 ? (
+            <StepTrace steps={liveSteps} running={sending} onStop={onStop} />
           ) : null}
         </div>
       )}
       {error || saveStatus ? (
-        <div className="mx-auto mt-3 flex w-full max-w-[760px] flex-col gap-1">
-          {error ? <p className="self-start font-mono text-[10px] text-critical">{error}</p> : null}
+        <div className="mx-auto mt-3 flex w-full max-w-[1040px] flex-col gap-1">
+          {error ? (
+            <p className="self-start font-mono text-[10px] break-words text-critical">{error}</p>
+          ) : null}
           {saveStatus ? (
             <p className="self-start break-all font-mono text-[10px] text-success">{saveStatus}</p>
           ) : null}
@@ -657,6 +1040,9 @@ function ModelListbox({
               <span className={cn("min-w-0 flex-1 truncate", model.free && "text-success")}>
                 {model.name}
               </span>
+              {model.supportsTools ? null : (
+                <span className="shrink-0 font-mono text-[8px] text-warning">NO TOOLS</span>
+              )}
               {model.free ? (
                 <span className="shrink-0 font-mono text-[8px] text-success">FREE</span>
               ) : null}
@@ -689,6 +1075,7 @@ function ModelPicker({
   modelOpen,
   setModelOpen,
   onOpenSettings,
+  disabled = false,
 }: {
   config: AiConfig;
   setConfig: (next: AiConfig) => void;
@@ -696,6 +1083,7 @@ function ModelPicker({
   modelOpen: boolean;
   setModelOpen: Dispatch<SetStateAction<boolean>>;
   onOpenSettings: () => void;
+  disabled?: boolean;
 }) {
   const modelRef = useRef<HTMLDivElement>(null);
   const [modelFilter, setModelFilter] = useState("");
@@ -706,6 +1094,7 @@ function ModelPicker({
     name: settings.model,
     free: settings.model.toLowerCase().includes(":free"),
     temperature: true,
+    supportsTools: true,
   };
   const modelOptions = settings.models.some((model) => model.id === settings.model)
     ? settings.models
@@ -733,13 +1122,19 @@ function ModelPicker({
         type="button"
         aria-haspopup="listbox"
         aria-expanded={modelOpen}
+        disabled={disabled}
         onClick={() => {
           setModelFilter("");
           setModelOpen((value) => !value);
         }}
-        className="flex items-center gap-2 bg-surface/50 px-2.5 py-1.5 font-mono text-[10px] text-foreground transition-colors duration-[120ms] ease-soft hover:bg-primary/10"
+        className="flex items-center gap-2 bg-surface/50 px-2.5 py-1.5 font-mono text-[10px] text-foreground transition-colors duration-[120ms] ease-soft hover:bg-primary/10 disabled:pointer-events-none disabled:opacity-45"
       >
-        <span className={activeModel.free ? "text-success" : undefined}>{activeModel.name}</span>
+        <span className={cn("max-w-[180px] truncate", activeModel.free && "text-success")}>
+          {activeModel.name}
+        </span>
+        {activeModel.supportsTools ? null : (
+          <span className="text-warning">NO TOOLS</span>
+        )}
         <CaretDownIcon
           size={10}
           weight="bold"
@@ -783,43 +1178,58 @@ function ComposerForm({
   onSubmit: (event?: FormEvent<HTMLFormElement>) => void;
 }) {
   return (
-    <form onSubmit={onSubmit} className="px-4 py-3 sm:px-6">
-      <div className="mx-auto flex w-full max-w-[760px] items-center gap-2">
-        {modelPicker}
+    <form onSubmit={onSubmit} className="px-4 py-3">
+      <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-2">
+        <div className="flex w-full items-center">{modelPicker}</div>
 
-        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-none border border-border bg-[#120F17] px-3">
-          <MagnifyingGlassIcon
-            size={13}
-            className="shrink-0 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <input
-            ref={inputRef}
-            type="text"
-            aria-label="Ask AI"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Ask about power, reliability, or logs…"
-            className="min-w-0 flex-1 bg-transparent py-2 font-mono text-[12px] text-white/90 placeholder:text-white/50 focus:outline-none"
-            disabled={sending}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                onSubmit();
-              }
-            }}
-          />
+        <p className="font-mono text-[9px] leading-4 text-muted-foreground">
+          Ask any question regarding your Windows machine.
+        </p>
+
+        <div className="flex w-full items-center gap-2">
+          <BorderGlow
+            backgroundColor="#120F17"
+            borderRadius={0}
+            glowRadius={16}
+            glowIntensity={0.8}
+            className="min-w-0 flex-1"
+          >
+            <div className="flex min-w-0 items-center gap-2 px-3">
+              <MagnifyingGlassIcon
+                size={13}
+                className="shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <input
+                ref={inputRef}
+                type="text"
+                aria-label="Ask AI"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Ask about this PC, its hardware, services, or logs…"
+                className="min-w-0 flex-1 bg-transparent py-2 font-mono text-[12px] text-white/90 placeholder:text-white/50 focus:outline-none"
+                disabled={sending}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    onSubmit();
+                  }
+                }}
+              />
+            </div>
+          </BorderGlow>
+
+          <Button
+            type="button"
+            variant="primary"
+            className="h-9 gap-2 px-3 font-mono text-[10px] font-semibold tracking-wide uppercase"
+            disabled={sending || query.trim().length === 0}
+            onClick={() => onSubmit()}
+          >
+            <PaperPlaneTiltIcon size={12} weight="fill" aria-hidden="true" />
+            Send
+          </Button>
         </div>
-        <Button
-          type="button"
-          variant="primary"
-          className="h-9 gap-2 px-3 font-mono text-[10px] font-semibold tracking-wide uppercase"
-          disabled={sending || query.trim().length === 0}
-          onClick={() => onSubmit()}
-        >
-          <PaperPlaneTiltIcon size={12} weight="fill" aria-hidden="true" />
-          Send
-        </Button>
       </div>
     </form>
   );
@@ -827,11 +1237,13 @@ function ComposerForm({
 
 export function AskAiDrawer({
   open,
+  screen,
   onClose,
   onOpenSettings,
   keyboardActive = true,
 }: {
   open: boolean;
+  screen: string;
   onClose: () => void;
   onOpenSettings: () => void;
   keyboardActive?: boolean;
@@ -841,10 +1253,14 @@ export function AskAiDrawer({
   const listRef = useRef<HTMLDivElement>(null);
   const [modelOpen, setModelOpen] = useState(false);
   const conversation = useConversationState();
-  const chat = useChatSubmit({
+  const [visibleExchanges, setVisibleExchanges] = useState(MESSAGE_PAGE_EXCHANGES);
+  const loadEarlierRef = useRef(false);
+  const chat = useAgentRun({
     config,
+    conversations: conversation.conversations,
     messages: conversation.messages,
     sending: conversation.sending,
+    screen,
     getActiveConversationId: conversation.getActiveConversationId,
     setConversations: conversation.setConversations,
     setMessages: conversation.setMessages,
@@ -853,25 +1269,79 @@ export function AskAiDrawer({
   });
 
   useEffect(() => {
+    if (!open) {
+      chat.stop();
+    }
+  }, [open, chat.stop]);
+
+  useEffect(() => {
+    if (open) {
+      setVisibleExchanges(MESSAGE_PAGE_EXCHANGES);
+    }
+  }, [open, conversation.conversationId]);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    const list = listRef.current;
+    if (list) {
+      list.scrollTop = list.scrollHeight;
+    }
+  }, [open, conversation.conversationId]);
+
+  useLayoutEffect(() => {
+    if (!loadEarlierRef.current) {
+      return;
+    }
+
+    loadEarlierRef.current = false;
+    const list = listRef.current;
+    if (list) {
+      list.scrollTop = 0;
+    }
+  }, [visibleExchanges]);
+
+  useEffect(() => {
     if (open) {
       inputRef.current?.focus();
     }
   }, [open]);
 
+  const closePanel = useCallback(() => {
+    chat.stop();
+    onClose();
+  }, [chat.stop, onClose]);
+
+  const closeModels = useCallback(() => setModelOpen(false), []);
+  const closeSessions = useCallback(
+    () => conversation.setSessionsOpen(false),
+    [conversation.setSessionsOpen],
+  );
+
   useEscapeDismiss({
     active: open && keyboardActive,
     modelOpen,
     sessionsOpen: conversation.sessionsOpen,
-    onClose,
-    onCloseModels: () => setModelOpen(false),
-    onCloseSessions: () => conversation.setSessionsOpen(false),
+    onClose: closePanel,
+    onCloseModels: closeModels,
+    onCloseSessions: closeSessions,
   });
-  useAutoScroll(listRef, conversation.messages, conversation.sending);
+  useAutoScroll(listRef, conversation.messages, conversation.sending, chat.liveVersion);
 
   function pickSuggestion(suggestion: string) {
     chat.setQuery(suggestion);
     inputRef.current?.focus();
   }
+
+  function loadEarlierMessages() {
+    loadEarlierRef.current = true;
+    setVisibleExchanges((count) => count + MESSAGE_PAGE_EXCHANGES);
+  }
+
+  const visibleMessages = sliceLastExchanges(conversation.messages, visibleExchanges);
+  const hasEarlierMessages = visibleMessages.length < conversation.messages.length;
 
   if (!open) {
     return null;
@@ -902,21 +1372,45 @@ export function AskAiDrawer({
           activeId={conversation.conversationId}
           hiddenCount={hiddenCount}
           canSave={conversation.messages.length > 0}
-          onSelect={(id) => void conversation.activateConversation(id)}
+          autoApprove={config.autoApprove}
+          onSelect={(id) => {
+            if (id === conversation.conversationId) {
+              return;
+            }
+            chat.stop();
+            chat.clearLiveSteps();
+            void conversation.activateConversation(id);
+          }}
           onShowAll={() => conversation.setSessionsOpen(true)}
           onSave={() => void conversation.saveMarkdown()}
-          onNew={() => void conversation.newConversation()}
-          onClose={onClose}
+          onNew={() => {
+            chat.stop();
+            chat.clearLiveSteps();
+            void conversation.newConversation();
+          }}
+          onClose={closePanel}
         />
 
         <MessageList
           listRef={listRef}
-          messages={conversation.messages}
+          messages={visibleMessages}
+          hasEarlier={hasEarlierMessages}
+          onLoadEarlier={loadEarlierMessages}
           sending={conversation.sending}
+          liveSteps={chat.liveSteps}
           error={conversation.error}
           saveStatus={conversation.saveStatus}
           onPickSuggestion={pickSuggestion}
+          onStop={chat.stop}
         />
+
+        {chat.pendingAction ? (
+          <ActionConfirmation
+            proposal={chat.pendingAction}
+            onApprove={chat.approveAction}
+            onDeny={chat.denyAction}
+          />
+        ) : null}
 
         <ComposerForm
           query={chat.query}
@@ -931,6 +1425,7 @@ export function AskAiDrawer({
               modelOpen={modelOpen}
               setModelOpen={setModelOpen}
               onOpenSettings={onOpenSettings}
+              disabled={conversation.sending}
             />
           }
           onSubmit={chat.handleSubmit}
@@ -942,8 +1437,21 @@ export function AskAiDrawer({
         onClose={() => conversation.setSessionsOpen(false)}
         conversations={conversation.conversations}
         activeId={conversation.conversationId}
-        onSelect={(id) => void conversation.activateConversation(id)}
-        onDelete={(id) => void conversation.deleteConversation(id)}
+        onSelect={(id) => {
+          if (id === conversation.conversationId) {
+            return;
+          }
+          chat.stop();
+          chat.clearLiveSteps();
+          void conversation.activateConversation(id);
+        }}
+        onDelete={(id) => {
+          if (id === conversation.conversationId) {
+            chat.stop();
+            chat.clearLiveSteps();
+          }
+          void conversation.deleteConversation(id);
+        }}
       />
     </>
   );

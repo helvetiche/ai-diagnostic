@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { errorMessage } from "@/lib/errors";
 import type { PowerPlan } from "@/types/configure";
 
 export type PowerPlansStatus = "loading" | "ready" | "error";
@@ -33,7 +34,7 @@ export function usePowerPlans() {
         }
 
         setStatus("error");
-        setError(error_ instanceof Error ? error_.message : String(error_));
+        setError(errorMessage(error_));
       }
     }
 
@@ -58,7 +59,7 @@ export function usePowerPlans() {
       try {
         await invoke("set_power_plan", { guid });
       } catch (error_) {
-        setError(error_ instanceof Error ? error_.message : String(error_));
+        setError(errorMessage(error_));
         await refresh();
       } finally {
         setPendingGuid(null);

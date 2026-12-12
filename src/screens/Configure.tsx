@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   ArrowsClockwiseIcon,
@@ -27,6 +27,7 @@ import {
   type PreloadSettings,
   type PreloadTaskId,
 } from "@/lib/preloadSettings";
+import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
 type PlanTone = "success" | "blue" | "warning" | "critical";
@@ -110,11 +111,18 @@ function ConfigureSkeleton() {
 function useConfigureState() {
   const [brightness, setBrightness] = useState<number | null>(null);
   const [brightnessError, setBrightnessError] = useState<string | null>(null);
+  const [brightnessActionError, setBrightnessActionError] = useState<string | null>(null);
+  const brightnessTimer = useRef<number | null>(null);
+  const confirmedBrightness = useRef<number | null>(null);
+  const pendingBrightness = useRef<number | null>(null);
   const [gameMode, setGameMode] = useState<boolean | null>(null);
   const [hags, setHags] = useState<boolean | null>(null);
   const [updatesPaused, setUpdatesPaused] = useState<boolean | null>(null);
+  const [performanceError, setPerformanceError] = useState<string | null>(null);
+  const [updatesError, setUpdatesError] = useState<string | null>(null);
   const [startupApps, setStartupApps] = useState<StartupApp[]>([]);
   const [startupError, setStartupError] = useState<string | null>(null);
+  const [startupActionError, setStartupActionError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -122,12 +130,13 @@ function useConfigureState() {
     invoke<number | null>("get_display_brightness")
       .then((value) => {
         if (!cancelled) {
+          confirmedBrightness.current = value;
           setBrightness(value);
         }
       })
       .catch((cause) => {
         if (!cancelled) {
-          setBrightnessError(cause instanceof Error ? cause.message : String(cause));
+          setBrightnessError(errorMessage(cause));
         }
       });
 
@@ -185,7 +194,7 @@ function useConfigureState() {
       .catch((cause) => {
         if (!cancelled) {
           setStartupApps([]);
-          setStartupError(cause instanceof Error ? cause.message : String(cause));
+          setStartupError(errorMessage(cause));
         }
       });
 
@@ -194,72 +203,160 @@ function useConfigureState() {
     };
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (brightnessTimer.current !== null) {
+        window.clearTimeout(brightnessTimer.current);
+        brightnessTimer.current = null;
+      }
+
+      // Do not drop the last drag value when the screen closes inside the
+      // debounce window.
+      const pending = pendingBrightness.current;
+      pendingBrightness.current = null;
+      if (pending !== null) {
+        void invoke("set_display_brightness", { value: pending }).catch(() => {
+          // The screen is gone; the next visit reads the real value again.
+        });
+      }
+    };
+  }, []);
+
+  /**
+   * Each write runs a PowerShell WMI call, so a drag must not fire one per
+   * pixel. The slider updates at once; the last value is written after a
+   * short pause.
+   */
   function updateBrightness(value: number) {
     setBrightness(value);
-    void invoke("set_display_brightness", { value });
+    setBrightnessActionError(null);
+    pendingBrightness.current = value;
+
+    if (brightnessTimer.current !== null) {
+      window.clearTimeout(brightnessTimer.current);
+    }
+
+    brightnessTimer.current = window.setTimeout(() => {
+      brightnessTimer.current = null;
+      const pending = pendingBrightness.current;
+      pendingBrightness.current = null;
+
+      if (pending === null) {
+        return;
+      }
+
+      void invoke("set_display_brightness", { value: pending })
+        .then(() => {
+          confirmedBrightness.current = pending;
+        })
+        .catch((cause) => {
+          setBrightness(confirmedBrightness.current);
+          setBrightnessActionError(errorMessage(cause));
+        });
+    }, 150);
   }
 
-  function toggleGameMode() {
+  async function toggleGameMode() {
     if (gameMode !== null) {
       const next = !gameMode;
       setGameMode(next);
-      void invoke("set_game_mode", { enabled: next });
+      setPerformanceError(null);
+
+      try {
+        await invoke("set_game_mode", { enabled: next });
+      } catch (cause) {
+        setGameMode(!next);
+        setPerformanceError(errorMessage(cause));
+      }
     }
   }
 
-  function toggleHags() {
+  async function toggleHags() {
     if (hags !== null) {
       const next = !hags;
       setHags(next);
-      void invoke("set_hags", { enabled: next });
+      setPerformanceError(null);
+
+      try {
+        await invoke("set_hags", { enabled: next });
+      } catch (cause) {
+        setHags(!next);
+        setPerformanceError(errorMessage(cause));
+      }
     }
   }
 
-  function toggleUpdates() {
+  async function toggleUpdates() {
     if (updatesPaused !== null) {
       const next = !updatesPaused;
       setUpdatesPaused(next);
-      void invoke("set_windows_updates_paused", { paused: next });
+      setUpdatesError(null);
+
+      try {
+        await invoke("set_windows_updates_paused", { paused: next });
+      } catch (cause) {
+        setUpdatesPaused(!next);
+        setUpdatesError(errorMessage(cause));
+      }
     }
   }
 
-  function toggleStartupApp(app: StartupApp) {
+  async function toggleStartupApp(app: StartupApp) {
     const next = !app.enabled;
+    const revert = () =>
+      setStartupApps((current) =>
+        current.map((item) =>
+          item.scope === app.scope && item.name === app.name
+            ? { ...item, enabled: app.enabled }
+            : item,
+        ),
+      );
+
+    setStartupActionError(null);
     setStartupApps((current) =>
       current.map((item) =>
         item.scope === app.scope && item.name === app.name ? { ...item, enabled: next } : item,
       ),
     );
 
-    if (app.kind === "registry") {
-      if (next) {
-        void invoke("enable_startup_app", {
-          scope: app.scope,
-          name: app.name,
-          command: app.command,
-        });
+    try {
+      if (app.kind === "registry") {
+        if (next) {
+          await invoke("enable_startup_app", {
+            scope: app.scope,
+            name: app.name,
+            command: app.command,
+          });
+        } else {
+          await invoke("disable_startup_app", {
+            scope: app.scope,
+            name: app.name,
+          });
+        }
       } else {
-        void invoke("disable_startup_app", {
-          scope: app.scope,
-          name: app.name,
+        await invoke("toggle_startup_file", {
+          path: app.path,
+          enabled: next,
         });
       }
-    } else {
-      void invoke("toggle_startup_file", {
-        path: app.path,
-        enabled: next,
-      });
+    } catch (cause) {
+      revert();
+      setStartupActionError(errorMessage(cause));
     }
   }
 
   return {
     brightness,
     brightnessError,
+    brightnessActionError,
     gameMode,
     hags,
     updatesPaused,
+    performanceError,
+    updatesError,
     startupApps,
     startupError,
+    startupActionError,
     updateBrightness,
     toggleGameMode,
     toggleHags,
@@ -396,10 +493,12 @@ function PowerPlansSection({
 function BrightnessSection({
   brightness,
   error,
+  actionError,
   onChange,
 }: {
   brightness: number | null;
   error: string | null;
+  actionError: string | null;
   onChange: (value: number) => void;
 }) {
   return (
@@ -444,6 +543,10 @@ function BrightnessSection({
           />
         </div>
       )}
+
+      {actionError ? (
+        <p className="text-[11px] leading-4 text-critical">{actionError}</p>
+      ) : null}
     </section>
   );
 }
@@ -451,11 +554,13 @@ function BrightnessSection({
 function PerformanceSection({
   gameMode,
   hags,
+  error,
   onToggleGameMode,
   onToggleHags,
 }: {
   gameMode: boolean | null;
   hags: boolean | null;
+  error: string | null;
   onToggleGameMode: () => void;
   onToggleHags: () => void;
 }) {
@@ -465,6 +570,8 @@ function PerformanceSection({
         <GameControllerIcon size={14} aria-hidden="true" />
         <h2 className="text-[13px] font-medium text-foreground">Performance</h2>
       </div>
+
+      {error ? <p className="text-[11px] leading-4 text-critical">{error}</p> : null}
 
       <div className="grid gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3 border border-border p-4">
@@ -508,13 +615,23 @@ function PerformanceSection({
   );
 }
 
-function UpdatesSection({ paused, onToggle }: { paused: boolean | null; onToggle: () => void }) {
+function UpdatesSection({
+  paused,
+  error,
+  onToggle,
+}: {
+  paused: boolean | null;
+  error: string | null;
+  onToggle: () => void;
+}) {
   return (
     <section className="flex flex-col gap-3">
       <div className="flex items-center gap-2">
         <ArrowsClockwiseIcon size={14} aria-hidden="true" />
         <h2 className="text-[13px] font-medium text-foreground">Windows Update</h2>
       </div>
+
+      {error ? <p className="text-[11px] leading-4 text-critical">{error}</p> : null}
 
       <div className="flex flex-wrap items-center justify-between gap-3 border border-border p-4">
         <div className="min-w-0">
@@ -541,10 +658,12 @@ function UpdatesSection({ paused, onToggle }: { paused: boolean | null; onToggle
 function StartupAppsSection({
   apps,
   error,
+  actionError,
   onToggle,
 }: {
   apps: StartupApp[];
   error: string | null;
+  actionError: string | null;
   onToggle: (app: StartupApp) => void;
 }) {
   return (
@@ -554,9 +673,12 @@ function StartupAppsSection({
         <h2 className="text-[13px] font-medium text-foreground">Startup apps</h2>
       </div>
 
-      {error ? (
-        <p className="text-[11px] leading-4 text-critical">{error}</p>
-      ) : apps.length === 0 ? (
+      {error ? <p className="text-[11px] leading-4 text-critical">{error}</p> : null}
+      {actionError ? (
+        <p className="text-[11px] leading-4 text-critical">{actionError}</p>
+      ) : null}
+
+      {error ? null : apps.length === 0 ? (
         <p className="text-[11px] text-muted-foreground">No startup entries found.</p>
       ) : (
         <div className="border border-border">
@@ -643,11 +765,15 @@ export function Configure() {
   const {
     brightness,
     brightnessError,
+    brightnessActionError,
     gameMode,
     hags,
     updatesPaused,
+    performanceError,
+    updatesError,
     startupApps,
     startupError,
+    startupActionError,
     updateBrightness,
     toggleGameMode,
     toggleHags,
@@ -695,16 +821,23 @@ export function Configure() {
       <BrightnessSection
         brightness={brightness}
         error={brightnessError}
+        actionError={brightnessActionError}
         onChange={updateBrightness}
       />
       <PerformanceSection
         gameMode={gameMode}
         hags={hags}
+        error={performanceError}
         onToggleGameMode={toggleGameMode}
         onToggleHags={toggleHags}
       />
-      <UpdatesSection paused={updatesPaused} onToggle={toggleUpdates} />
-      <StartupAppsSection apps={startupApps} error={startupError} onToggle={toggleStartupApp} />
+      <UpdatesSection paused={updatesPaused} error={updatesError} onToggle={toggleUpdates} />
+      <StartupAppsSection
+        apps={startupApps}
+        error={startupError}
+        actionError={startupActionError}
+        onToggle={toggleStartupApp}
+      />
       <StartupLoadingSection />
     </Screen>
   );

@@ -187,7 +187,7 @@ export function SessionDrawer({
                           onDelete(conversation.id);
                         }}
                         aria-label={`Remove ${conversation.title}`}
-                        title="Remove session memory"
+                        title="Delete session"
                         className="flex shrink-0 items-center px-2 text-muted-foreground transition-colors duration-[120ms] ease-soft hover:text-critical"
                       >
                         <TrashIcon size={12} aria-hidden="true" />

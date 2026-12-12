@@ -8,9 +8,13 @@ import {
   MagnifyingGlassIcon,
   MemoryIcon,
   SlidersHorizontalIcon,
+  StopIcon,
 } from "@phosphor-icons/react";
+import { invoke } from "@tauri-apps/api/core";
 
+import { FilterCount } from "@/components/FilterCount";
 import { PageHeader, Screen } from "@/components/layout/Screen";
+import { ProcessIcon } from "@/components/ProcessIcon";
 import { Button } from "@/components/primitives/Button";
 import { Panel } from "@/components/primitives/Panel";
 import { StateView } from "@/components/primitives/StateView";
@@ -21,8 +25,10 @@ import { Sparkline } from "@/components/Sparkline";
 import { useProcesses, type ProcessHistoryPoint } from "@/hooks/useProcesses";
 import { useResourceStream } from "@/hooks/useResourceStream";
 import { useThermalStream } from "@/hooks/useThermalStream";
+import { errorMessage } from "@/lib/errors";
 import { formatBytes, formatPercent } from "@/lib/format";
 import { loadToneClass } from "@/lib/loadLevel";
+import { isProtectedProcess } from "@/lib/processSafety";
 import { cn } from "@/lib/utils";
 import type { ProcessSample } from "@/types/processes";
 import type { ResourceSample } from "@/types/resources";
@@ -534,6 +540,8 @@ function ProcessTable({
   currentPage,
   totalPages,
   onPageChange,
+  onStop,
+  stoppingPid,
 }: {
   rows: ProcessSample[];
   history: Record<number, ProcessHistoryPoint[]>;
@@ -545,11 +553,13 @@ function ProcessTable({
   currentPage: number;
   totalPages: number;
   onPageChange: (page: number) => void;
+  onStop: (process: ProcessSample) => void;
+  stoppingPid: number | null;
 }) {
   return (
     <>
       <div className="overflow-x-auto border-t border-border-subtle">
-        <table className="w-full min-w-[38rem] table-fixed">
+        <table className="w-full min-w-[41rem] table-fixed">
           <thead>
             <tr className="text-muted-foreground">
               <th scope="col" className="px-4 py-1 text-left">
@@ -594,11 +604,16 @@ function ProcessTable({
                   />
                 </div>
               </th>
+              <th scope="col" className="w-[3.25rem] px-3 py-1 text-right">
+                Stop
+              </th>
             </tr>
           </thead>
           <tbody>
             {rows.map((process) => {
               const points = history[process.pid] ?? [];
+              const protectedProcess = isProtectedProcess(process.name);
+              const stopping = stoppingPid !== null;
 
               return (
                 <tr
@@ -606,7 +621,8 @@ function ProcessTable({
                   className="border-t border-border-subtle transition-colors duration-[120ms] ease-soft hover:bg-surface-muted"
                 >
                   <td className="px-4 py-2">
-                    <div className="flex min-w-0 items-baseline gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <ProcessIcon path={process.exe} />
                       <span className="truncate text-[12px] text-foreground">{process.name}</span>
                       <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
                         {process.pid}
@@ -664,6 +680,22 @@ function ProcessTable({
                         {process.gpu === null ? "—" : formatPercent(process.gpu)}
                       </span>
                     </ProcessMetric>
+                  </td>
+                  <td className="px-3 py-2 text-right">
+                    <button
+                      type="button"
+                      disabled={protectedProcess || stopping}
+                      onClick={() => onStop(process)}
+                      aria-label={
+                        protectedProcess
+                          ? `${process.name} is protected`
+                          : `Stop ${process.name} (PID ${process.pid})`
+                      }
+                      title={protectedProcess ? "Protected process" : "Stop process"}
+                      className="inline-flex size-6 items-center justify-center text-muted-foreground transition-colors duration-[120ms] ease-soft hover:text-critical focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-30"
+                    >
+                      <StopIcon size={11} weight="fill" aria-hidden="true" />
+                    </button>
                   </td>
                 </tr>
               );
@@ -768,14 +800,6 @@ function useFilterBehavior(filterOpen: boolean, setFilterOpen: (open: boolean) =
   }, [filterOpen]);
 
   return { filterRootRef, filterDialogRef, filterButtonRef, searchRef };
-}
-
-function FilterCount({ count }: { count: number }) {
-  if (count <= 0) {
-    return null;
-  }
-
-  return <span className="font-mono text-[10px] tabular-nums text-primary">{count}</span>;
 }
 
 function EmptyProcesses({ processCount, onReset }: { processCount: number; onReset: () => void }) {
@@ -944,6 +968,8 @@ function ProcessResults({
   totalPages,
   onPageChange,
   onReset,
+  onStop,
+  stoppingPid,
 }: {
   filteredCount: number;
   processCount: number;
@@ -957,6 +983,8 @@ function ProcessResults({
   totalPages: number;
   onPageChange: (page: number) => void;
   onReset: () => void;
+  onStop: (process: ProcessSample) => void;
+  stoppingPid: number | null;
 }) {
   if (filteredCount === 0) {
     return <EmptyProcesses processCount={processCount} onReset={onReset} />;
@@ -974,6 +1002,8 @@ function ProcessResults({
       currentPage={currentPage}
       totalPages={totalPages}
       onPageChange={onPageChange}
+      onStop={onStop}
+      stoppingPid={stoppingPid}
     />
   );
 }
@@ -1023,6 +1053,46 @@ export function Processes() {
     filterOpen,
     setFilterOpen,
   );
+
+  const [pendingStop, setPendingStop] = useState<ProcessSample | null>(null);
+  const [stoppingPid, setStoppingPid] = useState<number | null>(null);
+  const [stopError, setStopError] = useState<string | null>(null);
+
+  function requestStop(process: ProcessSample) {
+    setPendingStop(process);
+    setStopError(null);
+  }
+
+  async function confirmStop() {
+    if (!pendingStop) {
+      return;
+    }
+
+    const target = pendingStop;
+    setStoppingPid(target.pid);
+    setStopError(null);
+
+    try {
+      const current = (await invoke<ProcessSample[]>("get_processes")).find(
+        (process) => process.pid === target.pid,
+      );
+      if (!current || current.name !== target.name || isProtectedProcess(current.name)) {
+        setStopError(
+          "That process is no longer running, changed PID, or is protected. Nothing was stopped.",
+        );
+        retry();
+        return;
+      }
+
+      await invoke("terminate_process", { pid: target.pid });
+      setPendingStop(null);
+      retry();
+    } catch (error) {
+      setStopError(errorMessage(error));
+    } finally {
+      setStoppingPid(null);
+    }
+  }
 
   if (status === "error" && processes.length === 0) {
     return (
@@ -1124,7 +1194,49 @@ export function Processes() {
           totalPages={totalPages}
           onPageChange={setPage}
           onReset={resetFilters}
+          onStop={requestStop}
+          stoppingPid={stoppingPid}
         />
+
+        {pendingStop ? (
+          <div className="sticky bottom-0 z-10 border-t border-border-subtle bg-surface px-4 py-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[12px] font-medium text-foreground">
+                  Stop {pendingStop.name} (PID {pendingStop.pid})?
+                </p>
+                <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
+                  The process ends now. Unsaved work in it is lost.
+                </p>
+                {stopError ? (
+                  <p className="mt-1 text-[11px] leading-4 break-words text-critical">
+                    {stopError}
+                  </p>
+                ) : null}
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <Button
+                  variant="ghost"
+                  disabled={stoppingPid !== null}
+                  onClick={() => {
+                    setPendingStop(null);
+                    setStopError(null);
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="danger"
+                  disabled={stoppingPid !== null}
+                  onClick={() => void confirmStop()}
+                >
+                  <StopIcon size={12} weight="fill" aria-hidden="true" />
+                  {stoppingPid !== null ? "Stopping..." : "Stop process"}
+                </Button>
+              </div>
+            </div>
+          </div>
+        ) : null}
       </Panel>
     </Screen>
   );

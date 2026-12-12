@@ -6,24 +6,30 @@ import {
   CaretDoubleRightIcon,
   CaretDownIcon,
   CaretUpIcon,
+  CheckIcon,
   ClockIcon,
+  CopyIcon,
   GearSixIcon,
   HandIcon,
+  HashIcon,
   LightningIcon,
+  ListBulletsIcon,
   MagnifyingGlassIcon,
   PauseCircleIcon,
   PlayCircleIcon,
   PowerIcon,
   ProhibitIcon,
+  PulseIcon,
   QuestionIcon,
   SlidersHorizontalIcon,
   SquaresFourIcon,
   StopCircleIcon,
+  UserIcon,
   XIcon,
 } from "@phosphor-icons/react";
 
-import BorderGlow from "@/components/BorderGlow";
 import { PageHeader, Screen } from "@/components/layout/Screen";
+import { FilterCount } from "@/components/FilterCount";
 import { Button } from "@/components/primitives/Button";
 import { Meter, type MeterTone } from "@/components/primitives/Meter";
 import { Panel } from "@/components/primitives/Panel";
@@ -33,6 +39,8 @@ import { StateView } from "@/components/primitives/StateView";
 import { StatusMark } from "@/components/primitives/StatusMark";
 import type { MarkTone } from "@/components/primitives/StatusMark";
 import { useServices } from "@/hooks/useServices";
+import { copyText } from "@/lib/clipboard";
+import { errorMessage } from "@/lib/errors";
 import { formatPercent } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { ServiceAction, ServiceInfo } from "@/types/services";
@@ -164,11 +172,13 @@ function serviceRowId(name: string): string {
 
 function SortHeader({
   label,
+  icon,
   active,
   direction,
   onClick,
 }: {
   label: string;
+  icon?: ReactNode;
   active: boolean;
   direction: SortDirection;
   onClick: () => void;
@@ -182,6 +192,11 @@ function SortHeader({
         active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
       )}
     >
+      {icon ? (
+        <span aria-hidden="true" className="shrink-0 text-muted-foreground">
+          {icon}
+        </span>
+      ) : null}
       {label}
       {active ? (
         direction === "asc" ? (
@@ -192,14 +207,6 @@ function SortHeader({
       ) : null}
     </button>
   );
-}
-
-function FilterCount({ count }: { count: number }) {
-  if (count <= 0) {
-    return null;
-  }
-
-  return <span className="font-mono text-[10px] tabular-nums text-primary">{count}</span>;
 }
 
 function ServiceFilterOption({
@@ -401,7 +408,7 @@ function DetailItem({
   mono?: boolean;
 }) {
   return (
-    <div>
+    <div className="min-w-0">
       <dt className="text-[10px] font-medium text-muted-foreground">{label}</dt>
       <dd
         className={cn(
@@ -422,30 +429,79 @@ function ServiceDetail({
   service: ServiceInfo;
   serviceNames: Map<string, string>;
 }) {
+  const [copied, setCopied] = useState(false);
+  const pathRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const field = pathRef.current;
+    if (!field) {
+      return;
+    }
+
+    field.style.height = "auto";
+    field.style.height = `${field.scrollHeight}px`;
+  }, [service.pathName]);
+
+  async function handleCopy() {
+    try {
+      await copyText(service.pathName);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1200);
+    } catch {
+      setCopied(false);
+    }
+  }
+
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+    <div className="flex flex-col gap-5">
       <div>
-        <p className="max-w-2xl text-[12px] leading-5 text-foreground">
+        <p className="text-[10px] font-medium text-muted-foreground">Description</p>
+        <p className="mt-1 text-[12px] leading-5 text-foreground">
           {service.description || "No description reported."}
         </p>
-
-        <dl className="mt-4 grid gap-x-6 gap-y-3 sm:grid-cols-2">
-          <DetailItem label="Account" value={service.startName || "—"} mono />
-          <DetailItem label="Service type" value={service.serviceType || "—"} />
-          <DetailItem label="Process ID" value={service.processId ?? "—"} mono />
-          <DetailItem label="Exit code" value={service.exitCode ?? "—"} mono />
-          <DetailItem label="Windows status" value={service.status || "—"} />
-          <DetailItem label="Can stop" value={service.acceptStop ? "Yes" : "No"} />
-        </dl>
       </div>
 
-      <div>
-        <p className="text-[10px] font-medium text-muted-foreground">Binary path</p>
-        <p className="mt-0.5 font-mono text-[10px] leading-4 break-all text-foreground">
-          {service.pathName || "—"}
-        </p>
+      <dl className="grid grid-cols-3 border border-border [&>div]:min-w-0 [&>div]:border-border-subtle [&>div]:p-3 [&>div:nth-child(n+4)]:border-t [&>div:not(:nth-child(3n+1))]:border-l">
+        <DetailItem label="Account" value={service.startName || "—"} mono />
+        <DetailItem label="Service type" value={service.serviceType || "—"} />
+        <DetailItem label="Process ID" value={service.processId ?? "—"} mono />
+        <DetailItem label="Exit code" value={service.exitCode ?? "—"} mono />
+        <DetailItem label="Windows status" value={service.status || "—"} />
+        <DetailItem label="Can stop" value={service.acceptStop ? "Yes" : "No"} />
+      </dl>
 
-        <p className="mt-4 text-[10px] font-medium text-muted-foreground">Dependencies</p>
+      <div className="border-t border-border-subtle pt-4">
+        <p className="text-[10px] font-medium text-muted-foreground">Binary path</p>
+        <div className="relative mt-1 border border-border-subtle bg-surface-muted focus-within:ring-2 focus-within:ring-ring">
+          <textarea
+            ref={pathRef}
+            readOnly
+            rows={1}
+            value={service.pathName || "—"}
+            aria-label="Service binary path"
+            spellCheck={false}
+            onFocus={(event) => event.currentTarget.select()}
+            className="max-h-32 w-full resize-none overflow-y-auto bg-transparent p-2 pr-11 font-mono text-[10px] leading-4 break-all text-foreground focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => void handleCopy()}
+            disabled={!service.pathName}
+            aria-label={copied ? "Copied binary path" : "Copy binary path"}
+            title={copied ? "Copied" : "Copy binary path"}
+            className="absolute top-1.5 right-1.5 border border-border-subtle bg-surface p-1 text-muted-foreground transition-colors duration-[120ms] ease-soft hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+          >
+            {copied ? (
+              <CheckIcon size={11} className="text-success" aria-hidden="true" />
+            ) : (
+              <CopyIcon size={11} aria-hidden="true" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      <div className="border-t border-border-subtle pt-4">
+        <p className="text-[10px] font-medium text-muted-foreground">Dependencies</p>
         {service.dependencies.length > 0 ? (
           <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
             {service.dependencies.map((dependency) => (
@@ -455,7 +511,7 @@ function ServiceDetail({
             ))}
           </ul>
         ) : (
-          <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">None</p>
+          <p className="mt-1 text-[11px] leading-4 text-muted-foreground">None</p>
         )}
       </div>
     </div>
@@ -622,8 +678,6 @@ function ServiceDrawer({
   service,
   serviceNames,
   closing,
-  ask,
-  onAsk,
   pendingAction,
   actionError,
   actionMessage,
@@ -633,8 +687,6 @@ function ServiceDrawer({
   service: ServiceInfo;
   serviceNames: Map<string, string>;
   closing: boolean;
-  ask: string;
-  onAsk: (value: string) => void;
   pendingAction: ServiceAction | null;
   actionError: string | null;
   actionMessage: string | null;
@@ -710,26 +762,6 @@ function ServiceDrawer({
           <span className="text-[11px] text-muted-foreground">{startupLabel(service)}</span>
         </div>
 
-        <div className="mt-4">
-          <BorderGlow borderRadius={0}>
-            <div className="relative flex items-center">
-              <MagnifyingGlassIcon
-                size={13}
-                className="pointer-events-none absolute left-3 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={ask}
-                onChange={(event) => onAsk(event.target.value)}
-                placeholder="Ask AI"
-                aria-label="Ask AI"
-                className="w-full bg-transparent py-2 pr-3 pl-9 text-[12px] text-white/90 placeholder:text-white/50 focus:outline-none"
-              />
-            </div>
-          </BorderGlow>
-        </div>
-
         <div className="mt-5">
           <ServiceDetail service={service} serviceNames={serviceNames} />
         </div>
@@ -768,6 +800,7 @@ function ServiceTable({
             <th scope="col" className="px-4 py-1 text-left">
               <SortHeader
                 label="Service"
+                icon={<ListBulletsIcon size={12} />}
                 active={sortKey === "name"}
                 direction={sortDirection}
                 onClick={() => onSort("name")}
@@ -776,6 +809,7 @@ function ServiceTable({
             <th scope="col" className="w-[8rem] px-3 py-1 text-left">
               <SortHeader
                 label="State"
+                icon={<PulseIcon size={12} />}
                 active={sortKey === "state"}
                 direction={sortDirection}
                 onClick={() => onSort("state")}
@@ -784,6 +818,7 @@ function ServiceTable({
             <th scope="col" className="w-[10rem] px-3 py-1 text-left">
               <SortHeader
                 label="Startup"
+                icon={<LightningIcon size={12} />}
                 active={sortKey === "startup"}
                 direction={sortDirection}
                 onClick={() => onSort("startup")}
@@ -792,13 +827,17 @@ function ServiceTable({
             <th scope="col" className="w-[11rem] px-3 py-1 text-left">
               <SortHeader
                 label="Account"
+                icon={<UserIcon size={12} />}
                 active={sortKey === "account"}
                 direction={sortDirection}
                 onClick={() => onSort("account")}
               />
             </th>
             <th scope="col" className="w-[5rem] px-4 py-1 text-right">
-              <span className="text-[10px] font-medium">PID</span>
+              <span className="inline-flex items-center gap-1 text-[10px] font-medium">
+                <HashIcon size={12} aria-hidden="true" />
+                PID
+              </span>
             </th>
           </tr>
         </thead>
@@ -1209,7 +1248,7 @@ function ServicesErrorScreen({ error, onRetry }: { error: string | null; onRetry
 }
 
 export function Services() {
-  const { services, status, error, refresh } = useServices();
+  const { services, status, error, refreshing, refresh } = useServices();
   const {
     query,
     setQuery,
@@ -1235,11 +1274,11 @@ export function Services() {
   } = useServiceFilterState(services);
   const { filterOpen, setFilterOpen, filterRootRef, filterButtonRef } = useFilterMenu();
   const [selectedService, setSelectedService] = useState<ServiceInfo | null>(null);
+  const selectedServiceRef = useRef<ServiceInfo | null>(null);
   const [drawerClosing, setDrawerClosing] = useState(false);
   const [pendingAction, setPendingAction] = useState<ServiceAction | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
-  const [cabinetAsk, setCabinetAsk] = useState("");
   const closeTimer = useRef<number | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -1309,11 +1348,11 @@ export function Services() {
       closeTimer.current = null;
     }
     setSelectedService(service);
+    selectedServiceRef.current = service;
     setDrawerClosing(false);
     setPendingAction(null);
     setActionError(null);
     setActionMessage(null);
-    setCabinetAsk("");
   }
 
   async function runServiceAction(action: ServiceAction) {
@@ -1322,24 +1361,31 @@ export function Services() {
     }
 
     const name = selectedService.name;
+    const stillOpen = () => selectedServiceRef.current?.name === name;
     setPendingAction(action);
     setActionError(null);
     setActionMessage(null);
 
     try {
       await invoke(SERVICE_ACTION_COMMAND[action], { name });
-      setActionMessage(
-        action === "start"
-          ? "Service started."
-          : action === "stop"
-            ? "Service stopped."
-            : "Service restarted.",
-      );
+      if (stillOpen()) {
+        setActionMessage(
+          action === "start"
+            ? "Service started."
+            : action === "stop"
+              ? "Service stopped."
+              : "Service restarted.",
+        );
+      }
       refresh();
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : String(cause));
+      if (stillOpen()) {
+        setActionError(errorMessage(cause));
+      }
     } finally {
-      setPendingAction(null);
+      if (stillOpen()) {
+        setPendingAction(null);
+      }
     }
   }
 
@@ -1348,6 +1394,7 @@ export function Services() {
 
     setDrawerClosing(true);
     closeTimer.current = window.setTimeout(() => {
+      selectedServiceRef.current = null;
       setSelectedService(null);
       setDrawerClosing(false);
       closeTimer.current = null;
@@ -1432,7 +1479,9 @@ export function Services() {
             ) : null}
           </div>
 
-          {status === "loading" ? <StatusMark tone="muted">Refreshing</StatusMark> : null}
+          {status === "loading" || refreshing ? (
+            <StatusMark tone="muted">Refreshing</StatusMark>
+          ) : null}
           {status === "error" ? <StatusMark tone="critical">Refresh failed</StatusMark> : null}
 
           <Button
@@ -1441,7 +1490,7 @@ export function Services() {
             aria-label="Refresh services"
             title="Refresh services"
             onClick={refresh}
-            disabled={status === "loading"}
+            disabled={status === "loading" || refreshing}
           >
             <ArrowsClockwiseIcon size={14} aria-hidden="true" />
           </Button>
@@ -1496,8 +1545,6 @@ export function Services() {
           service={selectedService}
           serviceNames={serviceNames}
           closing={drawerClosing}
-          ask={cabinetAsk}
-          onAsk={setCabinetAsk}
           pendingAction={pendingAction}
           actionError={actionError}
           actionMessage={actionMessage}

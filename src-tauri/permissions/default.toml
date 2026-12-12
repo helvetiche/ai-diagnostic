@@ -14,6 +14,11 @@ description = "Allow pausing and resuming the resource sampler."
 commands.allow = ["set_resource_streaming"]
 
 [[permission]]
+identifier = "allow-get-process-icon"
+description = "Allow reading the icon associated with a process executable."
+commands.allow = ["get_process_icon"]
+
+[[permission]]
 identifier = "allow-start-service"
 description = "Allow starting a Windows service."
 commands.allow = ["start_service"]
