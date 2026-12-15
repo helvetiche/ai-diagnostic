@@ -123,6 +123,8 @@ function sanitizeMessage(value: unknown): AiMessage | null {
       promptTokens: asNullableNumber(value.usage.promptTokens),
       completionTokens: asNullableNumber(value.usage.completionTokens),
       totalTokens: asNullableNumber(value.usage.totalTokens),
+      contextTokens: asNullableNumber(value.usage.contextTokens),
+      costUsd: asNullableNumber(value.usage.costUsd),
     };
   }
 

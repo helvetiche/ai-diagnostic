@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   ArrowsClockwiseIcon,
@@ -38,7 +38,7 @@ import { Skeleton } from "@/components/primitives/Skeleton";
 import { StateView } from "@/components/primitives/StateView";
 import { StatusMark } from "@/components/primitives/StatusMark";
 import type { MarkTone } from "@/components/primitives/StatusMark";
-import { useServices } from "@/hooks/useServices";
+import { useServices, type ServiceListStatus } from "@/hooks/useServices";
 import { copyText } from "@/lib/clipboard";
 import { errorMessage } from "@/lib/errors";
 import { formatPercent } from "@/lib/format";
@@ -170,6 +170,73 @@ function serviceRowId(name: string): string {
   return `service-row-${name.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
 }
 
+function summarizeServices(services: ServiceInfo[]) {
+  let running = 0;
+  let stopped = 0;
+  let automatic = 0;
+
+  for (const service of services) {
+    if (service.state === "Running") {
+      running += 1;
+    } else if (service.state === "Stopped") {
+      stopped += 1;
+    }
+    if (service.startMode === "Auto") {
+      automatic += 1;
+    }
+  }
+
+  return { total: services.length, running, stopped, automatic };
+}
+
+function actionSuccessMessage(action: ServiceAction): string {
+  if (action === "start") {
+    return "Service started.";
+  }
+  if (action === "stop") {
+    return "Service stopped.";
+  }
+  return "Service restarted.";
+}
+
+async function executeServiceAction({
+  action,
+  name,
+  isStillOpen,
+  setPendingAction,
+  setActionError,
+  setActionMessage,
+  refresh,
+}: {
+  action: ServiceAction;
+  name: string;
+  isStillOpen: () => boolean;
+  setPendingAction: (action: ServiceAction | null) => void;
+  setActionError: (error: string | null) => void;
+  setActionMessage: (message: string | null) => void;
+  refresh: () => void;
+}) {
+  setPendingAction(action);
+  setActionError(null);
+  setActionMessage(null);
+
+  try {
+    await invoke(SERVICE_ACTION_COMMAND[action], { name });
+    if (isStillOpen()) {
+      setActionMessage(actionSuccessMessage(action));
+    }
+    refresh();
+  } catch (cause) {
+    if (isStillOpen()) {
+      setActionError(errorMessage(cause));
+    }
+  } finally {
+    if (isStillOpen()) {
+      setPendingAction(null);
+    }
+  }
+}
+
 function SortHeader({
   label,
   icon,
@@ -288,11 +355,11 @@ function ServicesFilterPanel({
   onReset: () => void;
 }) {
   return (
-    <div
+    <dialog
+      open
       id="service-filters"
-      role="dialog"
       aria-label="Filter services"
-      className="pop-enter glass absolute top-full right-0 z-30 mt-2 max-h-[min(70vh,34rem)] w-[20rem] max-w-[calc(100vw-2rem)] overflow-y-auto p-4"
+      className="pop-enter glass absolute top-full right-0 bottom-auto left-auto z-30 m-0 mt-2 max-h-[min(70vh,34rem)] w-[20rem] max-w-[calc(100vw-2rem)] overflow-y-auto border-0 p-4"
     >
       <p className="text-[11px] font-medium text-foreground">Filters</p>
 
@@ -359,7 +426,7 @@ function ServicesFilterPanel({
           Clear all
         </button>
       </div>
-    </div>
+    </dialog>
   );
 }
 
@@ -518,21 +585,16 @@ function ServiceDetail({
   );
 }
 
-function ServiceActions({
-  service,
-  pendingAction,
-  error,
-  message,
-  onAction,
-}: {
-  service: ServiceInfo;
-  pendingAction: ServiceAction | null;
-  error: string | null;
-  message: string | null;
-  onAction: (action: ServiceAction) => void;
-}) {
-  const [confirming, setConfirming] = useState<ServiceAction | null>(null);
-  const busy = pendingAction !== null;
+type ServiceActionDescriptor = {
+  id: ServiceAction;
+  label: string;
+  description: string;
+  icon: ReactNode;
+  enabled: boolean;
+  reason: string;
+};
+
+function serviceActionDescriptors(service: ServiceInfo): ServiceActionDescriptor[] {
   const canStart = service.state === "Stopped";
   const canStop =
     service.state !== "Stopped" &&
@@ -540,14 +602,7 @@ function ServiceActions({
     service.acceptStop;
   const canRestart = service.state === "Running" && service.acceptStop;
 
-  const actions: {
-    id: ServiceAction;
-    label: string;
-    description: string;
-    icon: ReactNode;
-    enabled: boolean;
-    reason: string;
-  }[] = [
+  return [
     {
       id: "start",
       label: "Start",
@@ -573,93 +628,146 @@ function ServiceActions({
       reason: canRestart ? "" : "Restart is available while the service is running.",
     },
   ];
+}
 
+function pendingActionLabel(action: ServiceAction): string {
+  if (action === "start") {
+    return "Starting";
+  }
+  if (action === "stop") {
+    return "Stopping";
+  }
+  return "Restarting";
+}
+
+function ServiceActionButton({
+  action,
+  busy,
+  onSelect,
+}: {
+  action: ServiceActionDescriptor;
+  busy: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={busy || !action.enabled}
+      title={action.reason || undefined}
+      onClick={onSelect}
+      className="flex min-h-[8.5rem] flex-col items-start gap-3 border border-border-subtle bg-surface-muted p-3 text-left transition-colors duration-[120ms] ease-soft hover:border-border hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-45"
+    >
+      <span className="flex size-8 shrink-0 items-center justify-center border border-border bg-surface text-foreground">
+        {action.icon}
+      </span>
+      <span className="min-w-0">
+        <span className="block text-[12px] font-medium text-foreground">{action.label}</span>
+        <span className="mt-1 block text-[10px] leading-4 text-muted-foreground">
+          {action.description}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+function ServiceActionConfirm({
+  action,
+  displayName,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  action: ServiceActionDescriptor;
+  displayName: string;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const stopping = action.id === "stop";
+
+  return (
+    <div className="mt-2 border border-border-subtle bg-surface-muted p-4">
+      <div className="flex items-start gap-3">
+        <span className="flex size-8 shrink-0 items-center justify-center border border-border bg-surface text-foreground">
+          {action.icon}
+        </span>
+        <div className="min-w-0">
+          <p className="text-[12px] font-medium text-foreground">
+            {stopping ? `Stop ${displayName}?` : `Restart ${displayName}?`}
+          </p>
+          <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
+            {stopping
+              ? "The service will stop now. Services that depend on it may stop or fail."
+              : "The service will stop, then start again. Services that depend on it may be affected."}
+          </p>
+        </div>
+      </div>
+      <div className="mt-3 flex justify-end gap-2">
+        <Button variant="ghost" disabled={busy} onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button variant="quiet" className="hover:bg-surface" disabled={busy} onClick={onConfirm}>
+          {stopping ? "Stop service" : "Restart service"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function ServiceActions({
+  service,
+  pendingAction,
+  error,
+  message,
+  onAction,
+}: {
+  service: ServiceInfo;
+  pendingAction: ServiceAction | null;
+  error: string | null;
+  message: string | null;
+  onAction: (action: ServiceAction) => void;
+}) {
+  const [confirming, setConfirming] = useState<ServiceAction | null>(null);
+  const busy = pendingAction !== null;
+  const actions = serviceActionDescriptors(service);
   const confirmingAction = actions.find((action) => action.id === confirming) ?? null;
 
   return (
     <div className="sticky bottom-0 z-10 mt-auto border-t border-border-subtle bg-surface pt-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-[10px] font-medium text-muted-foreground">Actions</span>
-        {busy ? (
-          <StatusMark tone="muted">
-            {pendingAction === "start"
-              ? "Starting"
-              : pendingAction === "stop"
-                ? "Stopping"
-                : "Restarting"}
-          </StatusMark>
+        {busy && pendingAction ? (
+          <StatusMark tone="muted">{pendingActionLabel(pendingAction)}</StatusMark>
         ) : null}
       </div>
 
       {confirmingAction ? (
-        <div className="mt-2 border border-border-subtle bg-surface-muted p-4">
-          <div className="flex items-start gap-3">
-            <span className="flex size-8 shrink-0 items-center justify-center border border-border bg-surface text-foreground">
-              {confirmingAction.icon}
-            </span>
-            <div className="min-w-0">
-              <p className="text-[12px] font-medium text-foreground">
-                {confirmingAction.id === "stop"
-                  ? `Stop ${service.displayName}?`
-                  : `Restart ${service.displayName}?`}
-              </p>
-              <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
-                {confirmingAction.id === "stop"
-                  ? "The service will stop now. Services that depend on it may stop or fail."
-                  : "The service will stop, then start again. Services that depend on it may be affected."}
-              </p>
-            </div>
-          </div>
-          <div className="mt-3 flex justify-end gap-2">
-            <Button variant="ghost" disabled={busy} onClick={() => setConfirming(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="quiet"
-              className="hover:bg-surface"
-              disabled={busy}
-              onClick={() => {
-                if (!confirmingAction) {
-                  return;
-                }
-                const action = confirmingAction.id;
-                setConfirming(null);
-                onAction(action);
-              }}
-            >
-              {confirmingAction.id === "stop" ? "Stop service" : "Restart service"}
-            </Button>
-          </div>
-        </div>
+        <ServiceActionConfirm
+          action={confirmingAction}
+          displayName={service.displayName}
+          busy={busy}
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => {
+            const action = confirmingAction.id;
+            setConfirming(null);
+            onAction(action);
+          }}
+        />
       ) : (
         <div className="mt-2 grid grid-cols-3 gap-2">
           {actions.map((action) => (
-            <button
+            <ServiceActionButton
               key={action.id}
-              type="button"
-              disabled={busy || !action.enabled}
-              title={action.reason || undefined}
-              onClick={() => {
+              action={action}
+              busy={busy}
+              onSelect={() => {
                 if (action.id === "start") {
                   onAction("start");
                   return;
                 }
                 setConfirming(action.id);
               }}
-              className="flex min-h-[8.5rem] flex-col items-start gap-3 border border-border-subtle bg-surface-muted p-3 text-left transition-colors duration-[120ms] ease-soft hover:border-border hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-45"
-            >
-              <span className="flex size-8 shrink-0 items-center justify-center border border-border bg-surface text-foreground">
-                {action.icon}
-              </span>
-              <span className="min-w-0">
-                <span className="block text-[12px] font-medium text-foreground">
-                  {action.label}
-                </span>
-                <span className="mt-1 block text-[10px] leading-4 text-muted-foreground">
-                  {action.description}
-                </span>
-              </span>
-            </button>
+            />
           ))}
         </div>
       )}
@@ -714,7 +822,11 @@ function ServiceDrawer({
   }, [onClose]);
 
   return (
-    <>
+    <dialog
+      open
+      aria-labelledby="service-drawer-title"
+      className="fixed inset-0 z-40 m-0 h-full w-full max-w-none overflow-hidden border-0 bg-transparent p-0"
+    >
       <div
         className={cn(
           "fixed inset-0 z-40 bg-background/60 duration-240",
@@ -724,9 +836,6 @@ function ServiceDrawer({
         aria-hidden="true"
       />
       <aside
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="service-drawer-title"
         className={cn(
           "fixed inset-y-0 right-0 z-50 flex h-screen w-1/2 flex-col overflow-x-hidden overflow-y-auto overscroll-contain border-l border-border bg-surface p-6 shadow-card duration-240",
           closing
@@ -774,7 +883,7 @@ function ServiceDrawer({
           onAction={onAction}
         />
       </aside>
-    </>
+    </dialog>
   );
 }
 
@@ -1247,6 +1356,166 @@ function ServicesErrorScreen({ error, onRetry }: { error: string | null; onRetry
   );
 }
 
+function ServicesToolbar({
+  query,
+  onQueryChange,
+  searchRef,
+  filterOpen,
+  onToggleFilter,
+  filterRootRef,
+  filterButtonRef,
+  activeFilterCount,
+  total,
+  visible,
+  stateFilter,
+  onState,
+  stateOptions,
+  startupFilter,
+  onStartup,
+  startupOptions,
+  filtersActive,
+  onReset,
+  status,
+  refreshing,
+  onRefresh,
+}: {
+  query: string;
+  onQueryChange: (value: string) => void;
+  searchRef: RefObject<HTMLInputElement | null>;
+  filterOpen: boolean;
+  onToggleFilter: () => void;
+  filterRootRef: RefObject<HTMLDivElement | null>;
+  filterButtonRef: RefObject<HTMLButtonElement | null>;
+  activeFilterCount: number;
+  total: number;
+  visible: number;
+  stateFilter: string;
+  onState: (value: string) => void;
+  stateOptions: FilterOptionEntry[];
+  startupFilter: string;
+  onStartup: (value: string) => void;
+  startupOptions: FilterOptionEntry[];
+  filtersActive: boolean;
+  onReset: () => void;
+  status: ServiceListStatus;
+  refreshing: boolean;
+  onRefresh: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 p-3">
+      <div className="relative min-w-[12rem] flex-1">
+        <MagnifyingGlassIcon
+          size={13}
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
+        />
+        <input
+          ref={searchRef}
+          type="search"
+          value={query}
+          onChange={(event) => onQueryChange(event.target.value)}
+          placeholder="Search services"
+          aria-label="Search services"
+          aria-keyshortcuts="Control+F"
+          className={cn(FIELD_CLASS, "pl-9 pr-16")}
+        />
+        <kbd
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 border border-border-subtle px-1.5 py-0.5 font-mono text-[10px] leading-4 text-muted-foreground"
+        >
+          Ctrl F
+        </kbd>
+      </div>
+
+      <div className="relative" ref={filterRootRef}>
+        <Button
+          ref={filterButtonRef}
+          variant="quiet"
+          aria-haspopup="dialog"
+          aria-expanded={filterOpen}
+          aria-controls="service-filters"
+          onClick={onToggleFilter}
+        >
+          <SlidersHorizontalIcon size={13} aria-hidden="true" />
+          Filter
+          <FilterCount count={activeFilterCount} />
+        </Button>
+
+        {filterOpen ? (
+          <ServicesFilterPanel
+            total={total}
+            visible={visible}
+            stateFilter={stateFilter}
+            onState={onState}
+            stateOptions={stateOptions}
+            startupFilter={startupFilter}
+            onStartup={onStartup}
+            startupOptions={startupOptions}
+            filtersActive={filtersActive}
+            onReset={onReset}
+          />
+        ) : null}
+      </div>
+
+      {status === "loading" || refreshing ? (
+        <StatusMark tone="muted">Refreshing</StatusMark>
+      ) : null}
+      {status === "error" ? <StatusMark tone="critical">Refresh failed</StatusMark> : null}
+
+      <Button
+        variant="quiet"
+        size="icon"
+        aria-label="Refresh services"
+        title="Refresh services"
+        onClick={onRefresh}
+        disabled={status === "loading" || refreshing}
+      >
+        <ArrowsClockwiseIcon size={14} aria-hidden="true" />
+      </Button>
+    </div>
+  );
+}
+
+function ServicesPagination({
+  rangeStart,
+  rangeEnd,
+  filteredCount,
+  currentPage,
+  totalPages,
+  onPrevious,
+  onNext,
+}: {
+  rangeStart: number;
+  rangeEnd: number;
+  filteredCount: number;
+  currentPage: number;
+  totalPages: number;
+  onPrevious: () => void;
+  onNext: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle px-4 py-1.5">
+      <span className="text-[11px] text-muted-foreground">
+        {rangeStart}-{rangeEnd} of {filteredCount}{" "}
+        {filteredCount === 1 ? "service" : "services"}
+      </span>
+      <div className="flex items-center gap-1">
+        <Button variant="ghost" disabled={currentPage === 0} onClick={onPrevious}>
+          <CaretDoubleLeftIcon size={12} aria-hidden="true" />
+          Previous
+        </Button>
+        <span className="px-2 font-mono text-[11px] tabular-nums text-muted-foreground">
+          {currentPage + 1} / {totalPages}
+        </span>
+        <Button variant="ghost" disabled={currentPage >= totalPages - 1} onClick={onNext}>
+          Next
+          <CaretDoubleRightIcon size={12} aria-hidden="true" />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function Services() {
   const { services, status, error, refreshing, refresh } = useServices();
   const {
@@ -1310,24 +1579,7 @@ export function Services() {
     };
   }, []);
 
-  const counts = useMemo(() => {
-    let running = 0;
-    let stopped = 0;
-    let automatic = 0;
-
-    for (const service of services) {
-      if (service.state === "Running") {
-        running += 1;
-      } else if (service.state === "Stopped") {
-        stopped += 1;
-      }
-      if (service.startMode === "Auto") {
-        automatic += 1;
-      }
-    }
-
-    return { total: services.length, running, stopped, automatic };
-  }, [services]);
+  const counts = useMemo(() => summarizeServices(services), [services]);
 
   const serviceNames = useMemo(() => {
     return new Map(services.map((service) => [service.name.toLowerCase(), service.displayName]));
@@ -1361,32 +1613,16 @@ export function Services() {
     }
 
     const name = selectedService.name;
-    const stillOpen = () => selectedServiceRef.current?.name === name;
-    setPendingAction(action);
-    setActionError(null);
-    setActionMessage(null);
 
-    try {
-      await invoke(SERVICE_ACTION_COMMAND[action], { name });
-      if (stillOpen()) {
-        setActionMessage(
-          action === "start"
-            ? "Service started."
-            : action === "stop"
-              ? "Service stopped."
-              : "Service restarted.",
-        );
-      }
-      refresh();
-    } catch (cause) {
-      if (stillOpen()) {
-        setActionError(errorMessage(cause));
-      }
-    } finally {
-      if (stillOpen()) {
-        setPendingAction(null);
-      }
-    }
+    await executeServiceAction({
+      action,
+      name,
+      isStillOpen: () => selectedServiceRef.current?.name === name,
+      setPendingAction,
+      setActionError,
+      setActionMessage,
+      refresh,
+    });
   }
 
   function closeServiceDrawer() {
@@ -1424,77 +1660,29 @@ export function Services() {
       />
 
       <Panel className="bg-transparent shadow-none">
-        <div className="flex flex-wrap items-center gap-2 p-3">
-          <div className="relative min-w-[12rem] flex-1">
-            <MagnifyingGlassIcon
-              size={13}
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
-            />
-            <input
-              ref={searchRef}
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search services"
-              aria-label="Search services"
-              aria-keyshortcuts="Control+F"
-              className={cn(FIELD_CLASS, "pl-9 pr-16")}
-            />
-            <kbd
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 border border-border-subtle px-1.5 py-0.5 font-mono text-[10px] leading-4 text-muted-foreground"
-            >
-              Ctrl F
-            </kbd>
-          </div>
-
-          <div className="relative" ref={filterRootRef}>
-            <Button
-              ref={filterButtonRef}
-              variant="quiet"
-              aria-haspopup="dialog"
-              aria-expanded={filterOpen}
-              aria-controls="service-filters"
-              onClick={() => setFilterOpen((current) => !current)}
-            >
-              <SlidersHorizontalIcon size={13} aria-hidden="true" />
-              Filter
-              <FilterCount count={activeFilterCount} />
-            </Button>
-
-            {filterOpen ? (
-              <ServicesFilterPanel
-                total={services.length}
-                visible={filteredCount}
-                stateFilter={stateFilter}
-                onState={setStateFilter}
-                stateOptions={stateOptions}
-                startupFilter={startupFilter}
-                onStartup={setStartupFilter}
-                startupOptions={startupOptions}
-                filtersActive={filtersActive}
-                onReset={resetFilters}
-              />
-            ) : null}
-          </div>
-
-          {status === "loading" || refreshing ? (
-            <StatusMark tone="muted">Refreshing</StatusMark>
-          ) : null}
-          {status === "error" ? <StatusMark tone="critical">Refresh failed</StatusMark> : null}
-
-          <Button
-            variant="quiet"
-            size="icon"
-            aria-label="Refresh services"
-            title="Refresh services"
-            onClick={refresh}
-            disabled={status === "loading" || refreshing}
-          >
-            <ArrowsClockwiseIcon size={14} aria-hidden="true" />
-          </Button>
-        </div>
+        <ServicesToolbar
+          query={query}
+          onQueryChange={setQuery}
+          searchRef={searchRef}
+          filterOpen={filterOpen}
+          onToggleFilter={() => setFilterOpen((current) => !current)}
+          filterRootRef={filterRootRef}
+          filterButtonRef={filterButtonRef}
+          activeFilterCount={activeFilterCount}
+          total={services.length}
+          visible={filteredCount}
+          stateFilter={stateFilter}
+          onState={setStateFilter}
+          stateOptions={stateOptions}
+          startupFilter={startupFilter}
+          onStartup={setStartupFilter}
+          startupOptions={startupOptions}
+          filtersActive={filtersActive}
+          onReset={resetFilters}
+          status={status}
+          refreshing={refreshing}
+          onRefresh={refresh}
+        />
 
         {filteredCount === 0 ? (
           <EmptyServices total={services.length} onReset={resetFilters} />
@@ -1508,33 +1696,15 @@ export function Services() {
               onSelect={openService}
             />
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle px-4 py-1.5">
-              <span className="text-[11px] text-muted-foreground">
-                {rangeStart}-{rangeEnd} of {filteredCount}{" "}
-                {filteredCount === 1 ? "service" : "services"}
-              </span>
-              <div className="flex items-center gap-1">
-                <Button
-                  variant="ghost"
-                  disabled={currentPage === 0}
-                  onClick={() => setPage(Math.max(0, currentPage - 1))}
-                >
-                  <CaretDoubleLeftIcon size={12} aria-hidden="true" />
-                  Previous
-                </Button>
-                <span className="px-2 font-mono text-[11px] tabular-nums text-muted-foreground">
-                  {currentPage + 1} / {totalPages}
-                </span>
-                <Button
-                  variant="ghost"
-                  disabled={currentPage >= totalPages - 1}
-                  onClick={() => setPage(Math.min(totalPages - 1, currentPage + 1))}
-                >
-                  Next
-                  <CaretDoubleRightIcon size={12} aria-hidden="true" />
-                </Button>
-              </div>
-            </div>
+            <ServicesPagination
+              rangeStart={rangeStart}
+              rangeEnd={rangeEnd}
+              filteredCount={filteredCount}
+              currentPage={currentPage}
+              totalPages={totalPages}
+              onPrevious={() => setPage(Math.max(0, currentPage - 1))}
+              onNext={() => setPage(Math.min(totalPages - 1, currentPage + 1))}
+            />
           </>
         )}
       </Panel>

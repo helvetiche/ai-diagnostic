@@ -283,6 +283,10 @@ The page is mostly flat. Depth comes from the glass and one soft shadow.
 - No em dash in prose. The em dash glyph `—` is allowed only as an empty-value placeholder.
 - Never say a fix ran unless it did. Preview actions must say "Preview" or be disabled with a
   reason.
+- With auto mode off, a generated command is shown in full before it runs. The card names the
+  shell, the exact command, the risks, and the administrator context. No model-authored summary
+  replaces the command itself. With auto mode on, the reviewed command and result are recorded
+  in the trace and local audit log.
 - Demo data is labeled as demo data wherever it appears.
 
 ## Accessibility
@@ -340,6 +344,7 @@ shadcn/ui supplies accessible primitives. It does not supply the look.
 | Keep motion to arrivals and state changes  | Add pulsing dots or idle loops           |
 | Label demo data                            | Invent machine stats or fix results      |
 | Show empty, loading, and error states      | Ship only the happy path                 |
+| Show the exact generated command            | Run a model-authored command unreviewed  |
 
 ## Decision log
 
@@ -367,6 +372,13 @@ shadcn/ui supplies accessible primitives. It does not supply the look.
   childish. The variable file keeps the app offline.
 - **Windows mono stack:** Cascadia Mono and Consolas already exist on target machines, so
   technical values get a clear face without another download.
+- **Guarded generated commands:** one model-authored PowerShell or CMD command is a tool,
+  not a free shell. With auto mode off, the exact command is shown and approved. With auto
+  mode on, the review and audit log are the guardrails. A review pass blocks catastrophic and
+  security-bypassing commands, and the app rechecks before execution. App launches are
+  allowed through `Start-Process`; waiting, elevated, alternate-credential, and hidden
+  launches are refused. Registry writes require the explicit Registry changes switch and
+  are off by default.
 - **shadcn:** accessible primitives and a token-first API that fits Tailwind v4.
 - **Tailwind CSS v4:** CSS-first tokens, no separate config file, and first-class Vite
   support for the Tauri build.
@@ -390,6 +402,8 @@ shadcn/ui supplies accessible primitives. It does not supply the look.
 - `src/lib/agent/`: ask AI tool registry, token shaping, prompt, and run loop.
 - `src/lib/agent/actions.ts`: service action proposals, protected list, and state checks.
 - `src/lib/agent/processActions.ts`: process stop proposals, PID checks, and state checks.
+- `src/lib/agent/shellCommands.ts`: generated command proposals, output shaping, and audit.
+- `src-tauri/src/shell.rs`: command review, guarded execution, timeout, and output capture.
 - `src/lib/processSafety.ts`: protected process names shared by the screen and agent.
 - `src/components/agent/StepTrace.tsx`: live tool trace.
 - `src/components/agent/ActionConfirmation.tsx`: approve or deny a proposed action.

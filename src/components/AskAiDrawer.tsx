@@ -6,6 +6,7 @@ import {
   CheckIcon,
   DownloadSimpleIcon,
   GearIcon,
+  LightningIcon,
   MagnifyingGlassIcon,
   PaperPlaneTiltIcon,
   PlusIcon,
@@ -36,7 +37,7 @@ import BorderGlow from "@/components/BorderGlow";
 import { MarkdownText } from "@/components/MarkdownText";
 import { SessionDrawer } from "@/components/SessionDrawer";
 import { Button } from "@/components/primitives/Button";
-import { runAgent } from "@/lib/agent/run";
+import { MAX_INPUT_TOKENS, runAgent } from "@/lib/agent/run";
 import { upsertStep } from "@/lib/agent/steps";
 import {
   ChatCancelledError,
@@ -73,6 +74,7 @@ const SUGGESTIONS = [
   "What are the specs of this PC?",
   "Is anything suspicious in my services?",
   "Review my recent logs",
+  "Clear the temp files on this PC",
 ] as const;
 
 const MAX_VISIBLE_TABS = 3;
@@ -110,17 +112,39 @@ function formatMessageTime(createdAt: number): string {
 }
 
 function formatTokenCount(value: number): string {
+  if (value >= 1_000_000) {
+    return `${(value / 1_000_000).toFixed(1)}m`;
+  }
   return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value);
+}
+
+const USD_FORMATTER = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 6,
+});
+
+function formatUsd(value: number | null): string {
+  if (value === null) {
+    return "—";
+  }
+  if (value > 0 && value < 0.000001) {
+    return "<$0.000001";
+  }
+  return USD_FORMATTER.format(Math.max(0, value));
 }
 
 const ChatMessageRow = memo(function ChatMessageRow({ message }: { message: AiMessage }) {
   const tokens = message.usage?.totalTokens ?? message.tokens;
   const promptTokens = message.usage?.promptTokens;
   const completionTokens = message.usage?.completionTokens;
+  const costUsd = message.usage?.costUsd ?? null;
   const tokenDetail =
     typeof promptTokens === "number" && typeof completionTokens === "number"
       ? ` (${formatTokenCount(promptTokens)} in / ${formatTokenCount(completionTokens)} out)`
       : "";
+  const costDetail = costUsd !== null ? ` · ${formatUsd(costUsd)}` : "";
 
   return (
     <div
@@ -157,7 +181,7 @@ const ChatMessageRow = memo(function ChatMessageRow({ message }: { message: AiMe
       <span className="font-mono text-[9px] text-muted-foreground tabular-nums">
         {formatMessageTime(message.createdAt)}
         {message.role === "assistant"
-          ? ` · ${typeof tokens === "number" ? tokens.toLocaleString() : "—"} tokens${tokenDetail}`
+          ? ` · ${typeof tokens === "number" ? tokens.toLocaleString() : "—"} tokens${tokenDetail}${costDetail}`
           : ""}
         {message.partial ? " · partial" : ""}
       </span>
@@ -388,6 +412,7 @@ function useAgentRun({
   function requestConfirmation(
     proposal: ActionProposal,
     autoApprove: boolean,
+    options?: { requireManual?: boolean },
   ): Promise<ConfirmationResult> {
     return new Promise<ConfirmationResult>((resolve) => {
       // After Stop the ref is null; a proposal that arrives late must never
@@ -396,7 +421,13 @@ function useAgentRun({
         resolve({ approved: false, reason: "cancelled" });
         return;
       }
-      if (autoApprove) {
+      // A tool can still force the card with requireManual or requiresApproval.
+      // Otherwise auto mode covers every reviewed action, including commands.
+      if (
+        autoApprove &&
+        options?.requireManual !== true &&
+        proposal.requiresApproval !== true
+      ) {
         resolve({ approved: true, reason: "approved" });
         return;
       }
@@ -551,7 +582,8 @@ function useAgentRun({
           setLiveSteps(steps);
           setLiveVersion((value) => value + 1);
         },
-        onConfirm: (proposal) => requestConfirmation(proposal, autoApprove),
+        onConfirm: (proposal, options) =>
+          requestConfirmation(proposal, autoApprove, options),
       });
 
       if (runTokenRef.current !== runToken) {
@@ -681,16 +713,20 @@ function useAgentRun({
 function useEscapeDismiss({
   active,
   modelOpen,
+  tokenOpen,
   sessionsOpen,
   onClose,
   onCloseModels,
+  onCloseTokens,
   onCloseSessions,
 }: {
   active: boolean;
   modelOpen: boolean;
+  tokenOpen: boolean;
   sessionsOpen: boolean;
   onClose: () => void;
   onCloseModels: () => void;
+  onCloseTokens: () => void;
   onCloseSessions: () => void;
 }) {
   useEffect(() => {
@@ -699,6 +735,10 @@ function useEscapeDismiss({
     }
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") {
+        return;
+      }
+      if (tokenOpen) {
+        onCloseTokens();
         return;
       }
       if (modelOpen) {
@@ -713,7 +753,16 @@ function useEscapeDismiss({
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [active, modelOpen, sessionsOpen, onClose, onCloseModels, onCloseSessions]);
+  }, [
+    active,
+    modelOpen,
+    tokenOpen,
+    sessionsOpen,
+    onClose,
+    onCloseModels,
+    onCloseTokens,
+    onCloseSessions,
+  ]);
 }
 
 function useAutoScroll(
@@ -833,12 +882,191 @@ function PanelActions({
   );
 }
 
+function formatExactTokens(value: number | null): string {
+  return value === null ? "—" : Math.max(0, Math.round(value)).toLocaleString();
+}
+
+function summarizeTokenUsage(messages: AiMessage[]) {
+  let total = 0;
+  let input = 0;
+  let output = 0;
+  let cost = 0;
+  let context: number | null = null;
+  let hasBreakdown = false;
+  let hasCost = false;
+
+  for (const message of messages) {
+    total += message.usage?.totalTokens ?? message.tokens ?? 0;
+    input += message.usage?.promptTokens ?? 0;
+    output += message.usage?.completionTokens ?? 0;
+    if (message.usage?.promptTokens != null || message.usage?.completionTokens != null) {
+      hasBreakdown = true;
+    }
+    if (message.usage?.costUsd != null) {
+      cost += message.usage.costUsd;
+      hasCost = true;
+    }
+    if (message.usage?.contextTokens !== null && message.usage?.contextTokens !== undefined) {
+      context = message.usage.contextTokens;
+    }
+  }
+
+  return { total, input, output, context, hasBreakdown, cost, hasCost };
+}
+
+function TokenUsage({
+  messages,
+  open,
+  setOpen,
+}: {
+  messages: AiMessage[];
+  open: boolean;
+  setOpen: Dispatch<SetStateAction<boolean>>;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const summary = useMemo(() => summarizeTokenUsage(messages), [messages]);
+  const context = summary.context;
+  const percent =
+    context === null ? 0 : Math.min(100, Math.max(0, (context / MAX_INPUT_TOKENS) * 100));
+  const totalLabel = formatTokenCount(summary.total);
+  const costLabel = summary.hasCost ? formatUsd(summary.cost) : "not reported";
+  const details = `${formatExactTokens(summary.total)} tokens in this chat · cost ${costLabel} · last request ${formatExactTokens(
+    context,
+  )} of ${formatExactTokens(MAX_INPUT_TOKENS)}`;
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    function handlePointerDown(event: PointerEvent) {
+      if (!containerRef.current?.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(false);
+      }
+    }
+
+    window.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open, setOpen]);
+
+  return (
+    <div ref={containerRef} className="relative z-10 mb-1 shrink-0">
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={`Token usage: ${details}`}
+        title={details}
+        onClick={() => setOpen((value) => !value)}
+        className="flex h-6 items-center gap-1.5 border border-border-subtle bg-surface/50 px-1.5 font-mono text-[9px] text-muted-foreground transition-colors duration-[120ms] ease-soft hover:bg-surface hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
+        <span className="tabular-nums">{totalLabel}</span>
+        <span aria-hidden="true" className="h-1 w-9 overflow-hidden bg-border-subtle">
+          <span
+            className="block h-full bg-primary transition-[width] duration-500 ease-soft"
+            style={{ width: `${percent}%` }}
+          />
+        </span>
+        <span className="text-[8px] leading-none text-muted-foreground/70">ctx</span>
+        {summary.hasCost ? (
+          <span className="tabular-nums text-[8px] leading-none text-muted-foreground">
+            {formatUsd(summary.cost)}
+          </span>
+        ) : null}
+      </button>
+
+      {open ? (
+        <div
+          role="dialog"
+          aria-label="Token usage details"
+          className="absolute top-[calc(100%_+_6px)] right-0 z-20 w-64 border border-border bg-surface-raised p-2.5 shadow-soft"
+        >
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-[11px] font-medium text-foreground">Token usage</span>
+            <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+              {totalLabel}
+            </span>
+          </div>
+
+          <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
+            <div>
+              <p className="text-[9px] leading-4 text-muted-foreground">Conversation</p>
+              <p className="font-mono text-[11px] tabular-nums text-foreground">
+                {formatExactTokens(summary.total)}
+              </p>
+            </div>
+            <div>
+              <p className="text-[9px] leading-4 text-muted-foreground">Messages</p>
+              <p className="font-mono text-[11px] tabular-nums text-foreground">
+                {messages.length.toLocaleString()}
+              </p>
+            </div>
+            <div>
+              <p className="text-[9px] leading-4 text-muted-foreground">Input</p>
+              <p className="font-mono text-[11px] tabular-nums text-foreground">
+                {formatExactTokens(summary.hasBreakdown ? summary.input : null)}
+              </p>
+            </div>
+            <div>
+              <p className="text-[9px] leading-4 text-muted-foreground">Output</p>
+              <p className="font-mono text-[11px] tabular-nums text-foreground">
+                {formatExactTokens(summary.hasBreakdown ? summary.output : null)}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-2 flex items-baseline justify-between gap-2 border-t border-border-subtle pt-2">
+            <span className="text-[9px] leading-4 text-muted-foreground">Provider cost</span>
+            <span className="font-mono text-[11px] tabular-nums text-foreground">
+              {summary.hasCost ? formatUsd(summary.cost) : "Not reported"}
+            </span>
+          </div>
+
+          <div className="mt-2">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-[9px] leading-4 text-muted-foreground">Context</span>
+              <span className="font-mono text-[9px] tabular-nums text-foreground">
+                {formatExactTokens(context)} / {formatExactTokens(MAX_INPUT_TOKENS)}
+              </span>
+            </div>
+            <div className="mt-1 h-1.5 overflow-hidden bg-border-subtle" aria-hidden="true">
+              <div
+                className="h-full bg-primary transition-[width] duration-500 ease-soft"
+                style={{ width: `${percent}%` }}
+              />
+            </div>
+          </div>
+
+          <p className="mt-2 text-[9px] leading-4 text-muted-foreground">
+            Conversation tokens are summed across provider turns. The bar is the last request
+            against the app's {formatExactTokens(MAX_INPUT_TOKENS)}-token input cap. Provider
+            cost is the reported USD amount across turns; missing values are not estimated, and
+            billing may differ.
+          </p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function AskAiHeader({
   conversations,
   activeId,
   hiddenCount,
   canSave,
   autoApprove,
+  messages,
+  tokenOpen,
+  setTokenOpen,
   onSelect,
   onShowAll,
   onSave,
@@ -850,6 +1078,9 @@ function AskAiHeader({
   hiddenCount: number;
   canSave: boolean;
   autoApprove: boolean;
+  messages: AiMessage[];
+  tokenOpen: boolean;
+  setTokenOpen: Dispatch<SetStateAction<boolean>>;
   onSelect: (id: string) => void;
   onShowAll: () => void;
   onSave: () => void;
@@ -870,11 +1101,13 @@ function AskAiHeader({
         onShowAll={onShowAll}
         onNew={onNew}
       />
+      <TokenUsage messages={messages} open={tokenOpen} setOpen={setTokenOpen} />
       {autoApprove ? (
         <span
-          title="Auto mode: validated actions run without approval"
-          className="relative z-10 mb-1 inline-flex h-6 shrink-0 items-center border border-warning/40 bg-warning/10 px-1.5 font-mono text-[9px] tracking-wide text-warning uppercase"
+          title="Auto mode: validated actions and reviewed commands run without approval. Blocked commands are still refused."
+          className="relative z-10 mb-1 inline-flex h-6 shrink-0 items-center gap-1 border border-warning/40 bg-warning/10 px-1.5 font-mono text-[9px] tracking-wide text-warning uppercase"
         >
+          <LightningIcon size={10} weight="fill" aria-hidden="true" />
           Auto
         </span>
       ) : null}
@@ -910,6 +1143,70 @@ function SuggestionGrid({ onPick }: { onPick: (suggestion: string) => void }) {
   );
 }
 
+function MessageListFooter({
+  error,
+  saveStatus,
+}: {
+  error: string | null;
+  saveStatus: string | null;
+}) {
+  if (!error && !saveStatus) {
+    return null;
+  }
+
+  return (
+    <div className="mx-auto mt-3 flex w-full max-w-[1040px] flex-col gap-1">
+      {error ? (
+        <p className="self-start font-mono text-[10px] break-words text-critical">{error}</p>
+      ) : null}
+      {saveStatus ? (
+        <p className="self-start break-all font-mono text-[10px] text-success">{saveStatus}</p>
+      ) : null}
+    </div>
+  );
+}
+
+function MessageThread({
+  messages,
+  hasEarlier,
+  onLoadEarlier,
+  sending,
+  liveSteps,
+  onStop,
+}: {
+  messages: AiMessage[];
+  hasEarlier: boolean;
+  onLoadEarlier: () => void;
+  sending: boolean;
+  liveSteps: AgentStep[];
+  onStop: () => void;
+}) {
+  return (
+    <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-3">
+      {hasEarlier ? (
+        <button
+          type="button"
+          onClick={onLoadEarlier}
+          className="mx-auto min-h-8 font-mono text-[9px] tracking-wide text-muted-foreground uppercase transition-colors duration-[120ms] ease-soft hover:text-foreground"
+        >
+          Load earlier messages
+        </button>
+      ) : null}
+      {messages.map((m) => (
+        <ChatMessageRow key={m.id} message={m} />
+      ))}
+      {sending || liveSteps.length > 0 ? (
+        <StepTrace
+          key={sending ? "live" : "done"}
+          steps={liveSteps}
+          running={sending}
+          onStop={onStop}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 function MessageList({
   listRef,
   messages,
@@ -938,34 +1235,16 @@ function MessageList({
       {messages.length === 0 && !sending ? (
         <SuggestionGrid onPick={onPickSuggestion} />
       ) : (
-        <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-3">
-          {hasEarlier ? (
-            <button
-              type="button"
-              onClick={onLoadEarlier}
-              className="mx-auto min-h-8 font-mono text-[9px] tracking-wide text-muted-foreground uppercase transition-colors duration-[120ms] ease-soft hover:text-foreground"
-            >
-              Load earlier messages
-            </button>
-          ) : null}
-          {messages.map((m) => (
-            <ChatMessageRow key={m.id} message={m} />
-          ))}
-          {sending || liveSteps.length > 0 ? (
-            <StepTrace steps={liveSteps} running={sending} onStop={onStop} />
-          ) : null}
-        </div>
+        <MessageThread
+          messages={messages}
+          hasEarlier={hasEarlier}
+          onLoadEarlier={onLoadEarlier}
+          sending={sending}
+          liveSteps={liveSteps}
+          onStop={onStop}
+        />
       )}
-      {error || saveStatus ? (
-        <div className="mx-auto mt-3 flex w-full max-w-[1040px] flex-col gap-1">
-          {error ? (
-            <p className="self-start font-mono text-[10px] break-words text-critical">{error}</p>
-          ) : null}
-          {saveStatus ? (
-            <p className="self-start break-all font-mono text-[10px] text-success">{saveStatus}</p>
-          ) : null}
-        </div>
-      ) : null}
+      <MessageListFooter error={error} saveStatus={saveStatus} />
     </div>
   );
 }
@@ -1252,8 +1531,8 @@ export function AskAiDrawer({
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [modelOpen, setModelOpen] = useState(false);
+  const [tokenOpen, setTokenOpen] = useState(false);
   const conversation = useConversationState();
-  const [visibleExchanges, setVisibleExchanges] = useState(MESSAGE_PAGE_EXCHANGES);
   const loadEarlierRef = useRef(false);
   const chat = useAgentRun({
     config,
@@ -1267,18 +1546,34 @@ export function AskAiDrawer({
     setError: conversation.setError,
     setSending: conversation.setSending,
   });
+  const stopRun = chat.stop;
+  const setSessionsOpen = conversation.setSessionsOpen;
+  const [pagination, setPagination] = useState(() => ({
+    conversationId: conversation.conversationId,
+    open,
+    count: MESSAGE_PAGE_EXCHANGES,
+  }));
+
+  if (!open && pagination.open) {
+    // A closed panel always starts again at the latest page.
+    setPagination({
+      conversationId: conversation.conversationId,
+      open: false,
+      count: MESSAGE_PAGE_EXCHANGES,
+    });
+  }
+
+  const visibleExchanges =
+    pagination.conversationId === conversation.conversationId && pagination.open === open
+      ? pagination.count
+      : MESSAGE_PAGE_EXCHANGES;
 
   useEffect(() => {
     if (!open) {
-      chat.stop();
+      stopRun();
+      setTokenOpen(false);
     }
-  }, [open, chat.stop]);
-
-  useEffect(() => {
-    if (open) {
-      setVisibleExchanges(MESSAGE_PAGE_EXCHANGES);
-    }
-  }, [open, conversation.conversationId]);
+  }, [open, stopRun]);
 
   useLayoutEffect(() => {
     if (!open) {
@@ -1310,22 +1605,22 @@ export function AskAiDrawer({
   }, [open]);
 
   const closePanel = useCallback(() => {
-    chat.stop();
+    stopRun();
     onClose();
-  }, [chat.stop, onClose]);
+  }, [stopRun, onClose]);
 
   const closeModels = useCallback(() => setModelOpen(false), []);
-  const closeSessions = useCallback(
-    () => conversation.setSessionsOpen(false),
-    [conversation.setSessionsOpen],
-  );
+  const closeSessions = useCallback(() => setSessionsOpen(false), [setSessionsOpen]);
+  const closeTokens = useCallback(() => setTokenOpen(false), []);
 
   useEscapeDismiss({
     active: open && keyboardActive,
     modelOpen,
+    tokenOpen,
     sessionsOpen: conversation.sessionsOpen,
     onClose: closePanel,
     onCloseModels: closeModels,
+    onCloseTokens: closeTokens,
     onCloseSessions: closeSessions,
   });
   useAutoScroll(listRef, conversation.messages, conversation.sending, chat.liveVersion);
@@ -1337,7 +1632,11 @@ export function AskAiDrawer({
 
   function loadEarlierMessages() {
     loadEarlierRef.current = true;
-    setVisibleExchanges((count) => count + MESSAGE_PAGE_EXCHANGES);
+    setPagination({
+      conversationId: conversation.conversationId,
+      open,
+      count: visibleExchanges + MESSAGE_PAGE_EXCHANGES,
+    });
   }
 
   const visibleMessages = sliceLastExchanges(conversation.messages, visibleExchanges);
@@ -1373,17 +1672,25 @@ export function AskAiDrawer({
           hiddenCount={hiddenCount}
           canSave={conversation.messages.length > 0}
           autoApprove={config.autoApprove}
+          messages={conversation.messages}
+          tokenOpen={tokenOpen}
+          setTokenOpen={setTokenOpen}
           onSelect={(id) => {
             if (id === conversation.conversationId) {
               return;
             }
+            setTokenOpen(false);
             chat.stop();
             chat.clearLiveSteps();
             void conversation.activateConversation(id);
           }}
-          onShowAll={() => conversation.setSessionsOpen(true)}
+          onShowAll={() => {
+            setTokenOpen(false);
+            conversation.setSessionsOpen(true);
+          }}
           onSave={() => void conversation.saveMarkdown()}
           onNew={() => {
+            setTokenOpen(false);
             chat.stop();
             chat.clearLiveSteps();
             void conversation.newConversation();

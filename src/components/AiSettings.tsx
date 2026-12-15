@@ -13,6 +13,7 @@ import {
   updateActiveProvider,
   useAiConfig,
 } from "@/lib/aiConfig";
+import { flushApiKey } from "@/lib/aiKeys";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
@@ -121,6 +122,7 @@ export function AiSettingsFields() {
               onChange={(event) =>
                 setConfig(updateActiveProvider(config, { apiKey: event.target.value }))
               }
+              onBlur={() => flushApiKey(config.provider)}
               placeholder={provider.keyPlaceholder}
               autoComplete="off"
               spellCheck={false}
@@ -275,12 +277,13 @@ export function AiSettingsFields() {
             </span>
             <span className="text-[10px] leading-4 text-muted-foreground">
               {config.autoApprove
-                ? "Validated actions run without the approval card."
-                : "Actions ask for approval before they run."}
+                ? "Validated service, process, and generated commands run without the approval card. Blocked commands are still refused."
+                : "Actions and generated commands ask for approval before they run."}
             </span>
             {config.autoApprove ? (
               <span className="text-[10px] leading-4 text-warning">
-                Protected targets are still refused. Every decision is logged locally.
+                Generated commands can delete files or change the system without a card.
+                Blocked commands are refused. Every decision is logged locally.
               </span>
             ) : null}
           </div>
@@ -298,6 +301,40 @@ export function AiSettingsFields() {
             )}
           >
             {config.autoApprove ? "On" : "Off"}
+          </button>
+        </div>
+
+        <div className="flex items-start justify-between gap-3 border-t border-border-subtle pt-3">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="font-mono text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+              Registry changes
+            </span>
+            <span className="text-[10px] leading-4 text-muted-foreground">
+              {config.allowRegistry
+                ? "Generated commands can add, change, or delete registry keys and values."
+                : "Generated commands cannot change the registry. Reads are still allowed."}
+            </span>
+            {config.allowRegistry ? (
+              <span className="text-[10px] leading-4 text-critical">
+                Registry edits can break Windows or apps. Use only for a direct request. Every
+                command is reviewed and logged locally.
+              </span>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={config.allowRegistry}
+            aria-label="Allow registry changes"
+            onClick={() => setConfig({ ...config, allowRegistry: !config.allowRegistry })}
+            className={cn(
+              "inline-flex h-6 shrink-0 items-center border px-2 font-mono text-[9px] tracking-wide uppercase transition-colors duration-[120ms] ease-soft focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+              config.allowRegistry
+                ? "border-critical/60 bg-critical/10 text-critical"
+                : "border-border text-muted-foreground hover:bg-surface-muted hover:text-foreground",
+            )}
+          >
+            {config.allowRegistry ? "On" : "Off"}
           </button>
         </div>
       </div>

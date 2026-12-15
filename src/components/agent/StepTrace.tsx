@@ -1,5 +1,5 @@
 import { CaretDownIcon, CheckIcon, MinusIcon, XIcon } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { cn } from "@/lib/utils";
 import type { AgentStep } from "@/types/aiChat";
@@ -99,15 +99,6 @@ export function StepTrace({
   onStop?: () => void;
 }) {
   const [open, setOpen] = useState(running);
-
-  // A new run reuses the mounted trace. Re-open it on the transition so a
-  // trace collapsed after the previous run does not hide the new investigation.
-  useEffect(() => {
-    if (running) {
-      setOpen(true);
-    }
-  }, [running]);
-
   const first = steps[0];
   const last = steps.at(-1);
   const elapsed = first

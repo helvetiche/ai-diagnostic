@@ -106,6 +106,52 @@ function Badge({
   );
 }
 
+function LogPager({
+  page,
+  total,
+  onPageChange,
+  pageSize = 10,
+}: {
+  page: number;
+  total: number;
+  onPageChange: (page: number) => void;
+  pageSize?: number;
+}) {
+  if (total <= pageSize) {
+    return null;
+  }
+
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+
+  return (
+    <div className="flex items-center justify-between gap-3 text-[11px] text-muted-foreground">
+      <span>
+        Page {page + 1} of {pageCount}
+      </span>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          disabled={page === 0}
+          onClick={() => onPageChange(page - 1)}
+          className="inline-flex items-center gap-1.5 border border-border-subtle bg-surface-muted px-3 py-1.5 font-medium text-foreground transition-colors duration-[120ms] ease-soft hover:bg-surface disabled:cursor-not-allowed disabled:text-muted-foreground"
+        >
+          <CaretDoubleLeftIcon size={12} weight="fill" aria-hidden />
+          Prev
+        </button>
+        <button
+          type="button"
+          disabled={page >= pageCount - 1}
+          onClick={() => onPageChange(page + 1)}
+          className="inline-flex items-center gap-1.5 border border-border-subtle bg-surface-muted px-3 py-1.5 font-medium text-foreground transition-colors duration-[120ms] ease-soft hover:bg-surface disabled:cursor-not-allowed disabled:text-muted-foreground"
+        >
+          Next
+          <CaretDoubleRightIcon size={12} weight="fill" aria-hidden />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function LogsSkeleton() {
   return (
     <Screen>
@@ -321,33 +367,7 @@ function DevicesSection({
           </tbody>
         </table>
       </div>
-      {snapshot.deviceProblems.length > 10 ? (
-        <div className="flex items-center justify-between gap-3 text-[11px] text-muted-foreground">
-          <span>
-            Page {page + 1} of {Math.max(1, Math.ceil(snapshot.deviceProblems.length / 10))}
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={page === 0}
-              onClick={() => setPage((p) => Math.max(0, p - 1))}
-              className="inline-flex items-center gap-1.5 border border-border-subtle bg-surface-muted px-3 py-1.5 font-medium text-foreground transition-colors duration-[120ms] ease-soft hover:bg-surface disabled:cursor-not-allowed disabled:text-muted-foreground"
-            >
-              <CaretDoubleLeftIcon size={12} weight="fill" aria-hidden />
-              Prev
-            </button>
-            <button
-              type="button"
-              disabled={page >= Math.ceil(snapshot.deviceProblems.length / 10) - 1}
-              onClick={() => setPage((p) => p + 1)}
-              className="inline-flex items-center gap-1.5 border border-border-subtle bg-surface-muted px-3 py-1.5 font-medium text-foreground transition-colors duration-[120ms] ease-soft hover:bg-surface disabled:cursor-not-allowed disabled:text-muted-foreground"
-            >
-              Next
-              <CaretDoubleRightIcon size={12} weight="fill" aria-hidden />
-            </button>
-          </div>
-        </div>
-      ) : null}
+      <LogPager page={page} total={snapshot.deviceProblems.length} onPageChange={setPage} />
     </section>
   );
 }
@@ -667,33 +687,7 @@ function ReliabilitySection({
                 </tbody>
               </table>
             </div>
-            {filtered.length > 10 ? (
-              <div className="flex items-center justify-between gap-3 text-[11px] text-muted-foreground">
-                <span>
-                  Page {page + 1} of {Math.max(1, Math.ceil(filtered.length / 10))}
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={page === 0}
-                    onClick={() => setPage((p) => Math.max(0, p - 1))}
-                    className="inline-flex items-center gap-1.5 border border-border-subtle bg-surface-muted px-3 py-1.5 font-medium text-foreground transition-colors duration-[120ms] ease-soft hover:bg-surface disabled:cursor-not-allowed disabled:text-muted-foreground"
-                  >
-                    <CaretDoubleLeftIcon size={12} weight="fill" aria-hidden />
-                    Prev
-                  </button>
-                  <button
-                    type="button"
-                    disabled={page >= Math.ceil(filtered.length / 10) - 1}
-                    onClick={() => setPage((p) => p + 1)}
-                    className="inline-flex items-center gap-1.5 border border-border-subtle bg-surface-muted px-3 py-1.5 font-medium text-foreground transition-colors duration-[120ms] ease-soft hover:bg-surface disabled:cursor-not-allowed disabled:text-muted-foreground"
-                  >
-                    Next
-                    <CaretDoubleRightIcon size={12} weight="fill" aria-hidden />
-                  </button>
-                </div>
-              </div>
-            ) : null}
+            <LogPager page={page} total={filtered.length} onPageChange={setPage} />
           </>
         )}
       </section>
@@ -878,33 +872,7 @@ function EventsSection({
               </tbody>
             </table>
           </div>
-          {filtered.length > 10 ? (
-            <div className="flex items-center justify-between gap-3 text-[11px] text-muted-foreground">
-              <span>
-                Page {page + 1} of {Math.max(1, Math.ceil(filtered.length / 10))}
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={page === 0}
-                  onClick={() => setPage((p) => Math.max(0, p - 1))}
-                  className="inline-flex items-center gap-1.5 border border-border-subtle bg-surface-muted px-3 py-1.5 font-medium text-foreground transition-colors duration-[120ms] ease-soft hover:bg-surface disabled:cursor-not-allowed disabled:text-muted-foreground"
-                >
-                  <CaretDoubleLeftIcon size={12} weight="fill" aria-hidden />
-                  Prev
-                </button>
-                <button
-                  type="button"
-                  disabled={page >= Math.ceil(filtered.length / 10) - 1}
-                  onClick={() => setPage((p) => p + 1)}
-                  className="inline-flex items-center gap-1.5 border border-border-subtle bg-surface-muted px-3 py-1.5 font-medium text-foreground transition-colors duration-[120ms] ease-soft hover:bg-surface disabled:cursor-not-allowed disabled:text-muted-foreground"
-                >
-                  Next
-                  <CaretDoubleRightIcon size={12} weight="fill" aria-hidden />
-                </button>
-              </div>
-            </div>
-          ) : null}
+          <LogPager page={page} total={filtered.length} onPageChange={setPage} />
         </>
       )}
     </section>
@@ -960,33 +928,7 @@ function SoftwareSection({ snapshot }: { snapshot: LogsSnapshot }) {
                 </tbody>
               </table>
             </div>
-            {snapshot.software.length > 10 ? (
-              <div className="flex items-center justify-between gap-3 text-[11px] text-muted-foreground">
-                <span>
-                  Page {page + 1} of {Math.max(1, Math.ceil(snapshot.software.length / 10))}
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={page === 0}
-                    onClick={() => setPage((p) => Math.max(0, p - 1))}
-                    className="inline-flex items-center gap-1.5 border border-border-subtle bg-surface-muted px-3 py-1.5 font-medium text-foreground transition-colors duration-[120ms] ease-soft hover:bg-surface disabled:cursor-not-allowed disabled:text-muted-foreground"
-                  >
-                    <CaretDoubleLeftIcon size={12} weight="fill" aria-hidden />
-                    Prev
-                  </button>
-                  <button
-                    type="button"
-                    disabled={page >= Math.ceil(snapshot.software.length / 10) - 1}
-                    onClick={() => setPage((p) => p + 1)}
-                    className="inline-flex items-center gap-1.5 border border-border-subtle bg-surface-muted px-3 py-1.5 font-medium text-foreground transition-colors duration-[120ms] ease-soft hover:bg-surface disabled:cursor-not-allowed disabled:text-muted-foreground"
-                  >
-                    Next
-                    <CaretDoubleRightIcon size={12} weight="fill" aria-hidden />
-                  </button>
-                </div>
-              </div>
-            ) : null}
+            <LogPager page={page} total={snapshot.software.length} onPageChange={setPage} />
           </div>
           <div className="flex flex-col gap-2">
             <div className="overflow-x-auto border border-border">

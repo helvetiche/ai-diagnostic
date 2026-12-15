@@ -7,11 +7,14 @@ mod llm;
 mod logs;
 mod network;
 mod power;
+mod printer_status;
 mod printers;
 mod process_actions;
 mod process_icons;
 mod resources;
+mod secrets;
 mod services;
+mod shell;
 mod signatures;
 mod thermal;
 mod transfer;
@@ -59,6 +62,7 @@ pub fn run() {
             connection::list_printers,
             printers::list_printer_drivers,
             printers::install_printer,
+            printer_status::printer_status,
             devices::list_devices,
             devices::save_device_catalog,
             transfer::start_file_transfer,
@@ -83,7 +87,11 @@ pub fn run() {
             thermal::thermal_history,
             thermal::recheck_thermals,
             signatures::check_signatures,
+            shell::review_shell_command,
+            shell::run_shell_command,
             actions::log_action,
+            secrets::ai_keys_load,
+            secrets::ai_key_save,
             llm::ai_chat,
             llm::ai_models,
             llm::save_markdown,

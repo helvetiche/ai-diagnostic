@@ -15,6 +15,8 @@ pub struct ChatReply {
     pub tokens: Option<i64>,
     pub prompt_tokens: Option<i64>,
     pub completion_tokens: Option<i64>,
+    /// Provider-reported charge in USD for this request, when available.
+    pub cost_usd: Option<f64>,
     /// Raw OpenAI-style `tool_calls` array, forwarded to the agent loop.
     pub tool_calls: Option<Value>,
     pub finish_reason: Option<String>,
@@ -254,12 +256,20 @@ fn request_chat(
     let completion_tokens = usage
         .and_then(|value| value.get("completion_tokens"))
         .and_then(Value::as_i64);
+    let cost_usd = usage
+        .and_then(|value| value.get("cost").or_else(|| value.get("total_cost")))
+        .and_then(|value| {
+            value
+                .as_f64()
+                .or_else(|| value.as_str().and_then(|text| text.parse::<f64>().ok()))
+        });
 
     Ok(ChatReply {
         content,
         tokens,
         prompt_tokens,
         completion_tokens,
+        cost_usd,
         tool_calls,
         finish_reason,
     })

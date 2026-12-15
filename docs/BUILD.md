@@ -315,7 +315,8 @@ design in [AI-AGENT.md](AI-AGENT.md).
 
 - Tool calling, not one-shot chat. The model plans, calls probes, reads
   evidence, and continues until it can answer or hits the budget. The read tools
-  are read-only; section 13 adds proposal-only service and process actions.
+  are read-only; section 13 adds proposal-only service and process actions, and
+  section 14 adds one reviewed generated command.
 - Every call is a step row with a formal label, state, duration, and result
   summary. The trace stays available after the answer.
 - Tools read existing commands first: `logs_snapshot`, `list_services`,
@@ -323,12 +324,21 @@ design in [AI-AGENT.md](AI-AGENT.md).
   and `battery_report` are the new probes, backed by WinVerifyTrust and
   `powercfg /batteryreport /xml`. Service and process audits combine a list read
   with one batched signature check so the model does not enumerate every row.
+- `get_printer_status` reads printer identity, status, error flags, network
+  configuration, counters, ink or toner, paper and output trays, covers,
+  display text, languages, media paths, and Epson web status and usage page
+  details from saved or installed network printers. The Rust probe speaks SNMP
+  v2c for standard and Epson MIB tables and reads the unauthenticated Epson web
+  status and usage pages when SNMP is disabled. A password-protected page only omits web fields; a silent
+  SNMP endpoint is named, and unavailable values are never invented.
 - Battery health reads the Windows battery report for design and full-charge
   capacity, cycle count, and active runtime estimates, then falls back to
   `Win32_Battery` if the report fails.
-- No raw system commands. `start_service`, `stop_service`, `restart_service`,
+- Structured commands. `start_service`, `stop_service`, `restart_service`,
   and Configure commands are not direct tools. Section 13 gates service and
-  process actions behind a confirmation card.
+  process actions behind a confirmation card. Section 14 allows one reviewed
+  PowerShell or CMD command through `run_shell_command`; it is never a general
+  shell session.
 - The agent reports signature, path, and account facts. It never calls a binary
   malicious and never claims a clean result proves the PC is clean.
 - No raw logs reach the model. Each tool returns a digest to the provider and
@@ -342,9 +352,8 @@ design in [AI-AGENT.md](AI-AGENT.md).
   Identifiers are redacted by default.
 - Tool calling is required. A provider that rejects tools gets one labeled
   fallback without tools and no trace.
-- Limits: 8 investigation rounds plus one final summary, 12 tool calls, 24k
-  input tokens per request, 6k history tokens, 30 s per read tool, 120 s per
-  provider request.
+- Limits: no fixed investigation round or tool-call cap; 24k input tokens per
+  request, 6k history tokens, 30 s per read tool, 120 s per provider request.
 - Output tokens default to Auto: the selected model's reported cap, clamped to
   512-8192, or 4096 when the provider does not report one. A technician can pin
   a number.
@@ -380,17 +389,58 @@ approved by the technician. Full design in [AI-AGENT.md](AI-AGENT.md), Actions.
   `%LOCALAPPDATA%\WIT-RCS\actions.jsonl`.
 - Limits: 3 action tool calls per run, 180 s per action tool, 120 s per
   confirmation.
-- No PC restart, shutdown, driver install, registry edit, or file deletion.
+- No PC restart, shutdown, or driver install. Registry writes need the explicit
+  registry setting. File deletion is allowed only inside a reviewed generated
+  command, never as a hidden preflight.
 - Other Configure actions follow in a later slice with the same proposal and
   confirmation pattern.
+
+### 14. Ask AI generated commands
+
+One model-authored PowerShell or CMD command for a direct technician request,
+reviewed before it runs. With auto mode off, it is shown in full and approved.
+With auto mode on, a reviewed command runs directly.
+
+- The model calls `run_shell_command` with one shell, one command, and a short
+  purpose. It is a fallback for changes that no structured action covers.
+- The Rust review returns a risk level and safety warnings, or blocks the
+  command. Blocked categories include disk format and partitioning, boot
+  configuration, shadow-copy and backup deletion, event-log clearing, service
+  and process control, scheduled tasks, account changes, Defender and firewall
+  changes, encoded or downloaded execution, driver installation, network resets,
+  restart and shutdown, and deletion of protected Windows paths.
+- Registry reads are always available. Registry writes are off by default and
+  allowed only when the explicit `allowRegistry` setting is on. The setting does
+  not remove any other block.
+- Opening an app with `Start-Process` or `start` is allowed. `-Wait`,
+  `Wait-Process`, `/wait`, `-Verb RunAs`, `-Credential`, and `-WindowStyle Hidden`
+  are refused.
+- With auto mode off, the confirmation card shows the exact command in a mono
+  block with a copy control, the risks, and the administrator context. It
+  focuses Deny.
+- Auto mode runs a reviewed generated command without a card. Blocked commands
+  never run. The review, fresh-state checks, timeout, and audit log still apply.
+- On approve, or immediately in auto mode, the app revalidates the command and
+  runs it with a 5 to 120 second timeout. It captures stdout and stderr, caps
+  the output, and kills the process tree on timeout.
+- The digest sent to the model is truncated and redacted. The full shaped output
+  stays local in `read_evidence`. Every blocked, denied, cancelled, failed, and
+  completed command appends to `%LOCALAPPDATA%\WIT-RCS\actions.jsonl`.
+- A command already sent to Windows is not rolled back by Stop or by closing the
+  panel. The result is not retried automatically.
+
+Limits: 3 action calls per run, 5 to 120 s per command, 300 s per tool call
+including approval when needed, 4000 characters per command, and one command
+per proposal.
 
 ## Screens explicitly out of scope for this pass
 
 - Export and evidence pack (M2)
-- Generic fix actions, dry-run, rollback (M3)
+- Generic fix engine with dry-run and rollback (M3)
 - Baseline and diff (M5)
 - History, settings, onboarding, update flow
-- AI actions beyond service start, stop, restart, and process stop
+- AI actions beyond service start, stop, restart, process stop, and one reviewed generated
+  shell command
 
 ## Data shapes to settle before screen 4
 

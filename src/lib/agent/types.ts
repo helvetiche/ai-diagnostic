@@ -25,10 +25,18 @@ export type ToolContext = {
   evidence: Map<string, unknown>;
   /** Replace the user name in Windows profile paths. */
   redact: boolean;
-  /** The technician must approve every action before it runs, unless auto mode is on. */
-  requestConfirmation: (proposal: ActionProposal) => Promise<ConfirmationResult>;
+  /**
+   * The technician must approve every action before it runs, unless auto mode
+   * is on. `requireManual` forces the card even when auto mode is on.
+   */
+  requestConfirmation: (
+    proposal: ActionProposal,
+    options?: { requireManual?: boolean },
+  ) => Promise<ConfirmationResult>;
   /** Whether this run pre-approves validated action proposals. */
   autoApprove: boolean;
+  /** Whether generated commands may change the registry. */
+  allowRegistry: boolean;
   signal: AbortSignal;
   runId: string;
 };
@@ -66,6 +74,10 @@ export type AgentSnapshot = {
   cpu: string | null;
   memoryGb: number | null;
   uptimeSeconds: number | null;
+  /** True when reviewed actions and commands run without a confirmation card. */
+  autoApprove: boolean;
+  /** True when generated commands may change the registry. */
+  allowRegistry: boolean;
 };
 
 export type AgentRunResult = {

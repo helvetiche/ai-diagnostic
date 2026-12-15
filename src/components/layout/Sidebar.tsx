@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { CaretDownIcon, PulseIcon } from "@phosphor-icons/react";
 
 import { Meter } from "@/components/primitives/Meter";
@@ -113,15 +113,16 @@ export function Sidebar({
   );
   const activeGroupId =
     NAV_ITEMS.find((item) => item.children?.some((child) => child.id === active))?.id ?? null;
+  const [previousActiveGroupId, setPreviousActiveGroupId] = useState(activeGroupId);
 
-  useEffect(() => {
-    if (!activeGroupId) {
-      return;
+  // Expand the group that contains the active screen when navigation changes
+  // from outside this sidebar (initial screen, Ask AI link, pending log view).
+  if (activeGroupId !== previousActiveGroupId) {
+    setPreviousActiveGroupId(activeGroupId);
+    if (activeGroupId && !openGroups[activeGroupId]) {
+      setOpenGroups((current) => ({ ...current, [activeGroupId]: true }));
     }
-    setOpenGroups((current) =>
-      current[activeGroupId] ? current : { ...current, [activeGroupId]: true },
-    );
-  }, [activeGroupId]);
+  }
 
   function selectChild(child: NavChild) {
     if (child.section) {

@@ -43,6 +43,8 @@ export type ChatReply = {
   tokens: number | null;
   promptTokens: number | null;
   completionTokens: number | null;
+  /** Provider-reported charge in USD for this turn, when reported. */
+  costUsd: number | null;
   toolCalls: ChatToolCall[];
   finishReason: string | null;
 };
@@ -103,12 +105,20 @@ type RawChatReply = {
   tokens?: unknown;
   promptTokens?: unknown;
   completionTokens?: unknown;
+  costUsd?: unknown;
   toolCalls?: unknown;
   finishReason?: unknown;
 };
 
 function readNumber(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value === "string" && value.trim().length > 0) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
 }
 
 function readContent(value: unknown): string {
@@ -189,6 +199,7 @@ function normalizeReply(raw: RawChatReply): ChatReply {
     tokens: totalTokens,
     promptTokens,
     completionTokens,
+    costUsd: readNumber(raw.costUsd),
     toolCalls: readToolCalls(raw.toolCalls),
     finishReason: typeof raw.finishReason === "string" ? raw.finishReason : null,
   };
@@ -307,6 +318,8 @@ export async function requestChatReply(
         total_tokens?: unknown;
         prompt_tokens?: unknown;
         completion_tokens?: unknown;
+        cost?: unknown;
+        total_cost?: unknown;
       };
     };
 
@@ -322,6 +335,7 @@ export async function requestChatReply(
       tokens: payload.usage?.total_tokens,
       promptTokens: payload.usage?.prompt_tokens,
       completionTokens: payload.usage?.completion_tokens,
+      costUsd: payload.usage?.cost ?? payload.usage?.total_cost,
     });
   } catch (error) {
     if (options.signal?.aborted) {

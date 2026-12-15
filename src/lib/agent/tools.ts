@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 import { serviceAction } from "@/lib/agent/actions";
 import { stopProcess } from "@/lib/agent/processActions";
+import { runShellCommand } from "@/lib/agent/shellCommands";
 import type { Cached } from "@/lib/agent/cache";
 import { errorMessage } from "@/lib/errors";
 import { formatUptime } from "@/lib/format";
@@ -20,8 +21,21 @@ import {
 } from "@/lib/agent/shape";
 import type { AgentTool } from "@/lib/agent/types";
 import type { BatteryReport } from "@/types/battery";
+import type { DeviceCatalogEntry, PrinterScan } from "@/types/device";
 import type { LogsEvent } from "@/types/logs";
 import type { PowerRecord } from "@/types/power";
+import type {
+  PrinterCover,
+  PrinterInputTray,
+  PrinterOutputTray,
+  PrinterStatusReport,
+  PrinterSupplyReading,
+  PrinterUsageBySize,
+  PrinterUsageEntry,
+  PrinterWebDetail,
+  PrinterWebPaperTray,
+  PrinterWebUsage,
+} from "@/types/printer";
 import type { SignatureResult } from "@/types/signatures";
 
 const MAX_SIGNATURE_PATHS = 80;
@@ -254,6 +268,592 @@ function signatureExceptions(
     }));
 }
 
+const MAX_PRINTERS_PER_CALL = 16;
+const DEFAULT_SNMP_COMMUNITY = "public";
+
+type KnownPrinter = {
+  ip: string;
+  label: string | null;
+  model: string | null;
+  location: string | null;
+  installed: string[];
+};
+
+type PrinterOutcome = {
+  target: KnownPrinter;
+  report: PrinterStatusReport | null;
+  error: string | null;
+};
+
+function parsePrinterIp(value: string): string | null {
+  const parts = value.trim().split(".");
+  if (parts.length !== 4 || !parts.every((part) => /^\d{1,3}$/.test(part))) {
+    return null;
+  }
+
+  const octets = parts.map(Number);
+  if (!octets.every((octet) => Number.isInteger(octet) && octet >= 0 && octet <= 255)) {
+    return null;
+  }
+
+  return octets.join(".");
+}
+
+function printerIpOrder(ip: string): number {
+  return ip
+    .split(".")
+    .map(Number)
+    .reduce((total, octet) => total * 256 + octet, 0);
+}
+
+async function loadKnownPrinters(): Promise<{
+  printers: KnownPrinter[];
+  discoveryError: string | null;
+}> {
+  const [devicesResult, scanResult] = await Promise.allSettled([
+    invoke<DeviceCatalogEntry[]>("list_devices"),
+    invoke<PrinterScan>("list_printers"),
+  ]);
+  const errors: string[] = [];
+
+  if (devicesResult.status === "rejected") {
+    errors.push(`saved catalog: ${errorMessage(devicesResult.reason)}`);
+  }
+  if (scanResult.status === "rejected") {
+    errors.push(`installed printers: ${errorMessage(scanResult.reason)}`);
+  }
+
+  const byIp = new Map<string, KnownPrinter>();
+  const ensure = (ip: string): KnownPrinter => {
+    let entry = byIp.get(ip);
+    if (!entry) {
+      entry = { ip, label: null, model: null, location: null, installed: [] };
+      byIp.set(ip, entry);
+    }
+    return entry;
+  };
+
+  if (devicesResult.status === "fulfilled") {
+    for (const device of devicesResult.value) {
+      if (device.category !== "printer") {
+        continue;
+      }
+      const ip = parsePrinterIp(device.ip);
+      if (!ip) {
+        continue;
+      }
+      const entry = ensure(ip);
+      entry.label = entry.label ?? (device.label || null);
+      entry.model = entry.model ?? device.model ?? null;
+      entry.location = entry.location ?? device.location ?? null;
+    }
+  }
+
+  if (scanResult.status === "fulfilled") {
+    for (const printer of scanResult.value.tcpIp) {
+      const ip = parsePrinterIp(printer.ip);
+      if (!ip) {
+        continue;
+      }
+      const entry = ensure(ip);
+      entry.label = entry.label ?? (printer.name || null);
+      if (printer.name && !entry.installed.includes(printer.name)) {
+        entry.installed.push(printer.name);
+      }
+    }
+
+    for (const printer of scanResult.value.shared) {
+      if (!printer.ip) {
+        continue;
+      }
+      const ip = parsePrinterIp(printer.ip);
+      if (!ip) {
+        continue;
+      }
+      const entry = ensure(ip);
+      entry.label = entry.label ?? (printer.name || null);
+      if (printer.name && !entry.installed.includes(printer.name)) {
+        entry.installed.push(printer.name);
+      }
+    }
+  }
+
+  return {
+    printers: [...byIp.values()].sort(
+      (left, right) => printerIpOrder(left.ip) - printerIpOrder(right.ip),
+    ),
+    discoveryError: errors.length > 0 ? errors.join("; ") : null,
+  };
+}
+
+function supplyDisplayName(supply: PrinterSupplyReading): string {
+  const raw = supply.color ?? supply.label ?? supply.name ?? "supply";
+  const normalized = raw.toLowerCase();
+  const known = [
+    "black",
+    "cyan",
+    "magenta",
+    "yellow",
+    "light cyan",
+    "light magenta",
+    "gray",
+    "maintenance",
+  ];
+  if (known.includes(normalized)) {
+    return normalized.charAt(0).toUpperCase() + normalized.slice(1);
+  }
+  return raw;
+}
+
+function supplyNote(supply: PrinterSupplyReading): string | null {
+  if (supply.percent !== null) {
+    return null;
+  }
+  if (supply.level === -3) {
+    return "some remaining";
+  }
+  if (supply.level !== null && supply.level < 0) {
+    return "level unknown";
+  }
+  if (supply.source === "web" && supply.label) {
+    return "level not shown";
+  }
+  return null;
+}
+
+function shapeSupply(
+  supply: PrinterSupplyReading,
+  detailed: boolean,
+  includePart = detailed,
+) {
+  const note = supplyNote(supply);
+  if (!detailed) {
+    return {
+      color: supply.color ?? supply.label ?? null,
+      percent: supply.percent,
+      source: supply.source,
+      partNumber: includePart ? clip(supply.partNumber, 40) : null,
+      note,
+    };
+  }
+
+  return {
+    color: supply.color,
+    label: supply.label,
+    name: clip(supply.name, 80),
+    partNumber: clip(supply.partNumber, 40),
+    percent: supply.percent,
+    level: supply.level,
+    maxCapacity: supply.maxCapacity,
+    unit: supply.unit,
+    source: supply.source,
+    note,
+  };
+}
+
+function formatCapacityLevel(value: number | null): number | string | null {
+  if (value === null) {
+    return null;
+  }
+  if (value === -3) {
+    return "some remaining";
+  }
+  if (value < 0) {
+    return "unknown";
+  }
+  return value;
+}
+
+function formatMediaSize(width: number | null, length: number | null): string | null {
+  if (width === null || length === null) {
+    return null;
+  }
+  return `${width} x ${length} mm`;
+}
+
+function formatNetworkAddress(address: { ip: string; mask: string | null }): string {
+  return address.mask ? `${address.ip} (${address.mask})` : address.ip;
+}
+
+function shapeInputTray(tray: PrinterInputTray, detailed: boolean) {
+  const mediaSize = formatMediaSize(tray.mediaWidthMm, tray.mediaLengthMm);
+  if (!detailed) {
+    return {
+      name: clip(tray.name, 60),
+      mediaSize,
+      maxCapacity: tray.maxCapacity,
+      capacityUnit: tray.capacityUnit,
+      currentLevel: formatCapacityLevel(tray.currentLevel),
+      mediaType: clip(tray.mediaType, 40),
+    };
+  }
+
+  return {
+    name: clip(tray.name, 80),
+    kind: tray.kind,
+    mediaSize,
+    mediaWidthMm: tray.mediaWidthMm,
+    mediaLengthMm: tray.mediaLengthMm,
+    maxCapacity: tray.maxCapacity,
+    capacityUnit: tray.capacityUnit,
+    currentLevel: formatCapacityLevel(tray.currentLevel),
+    mediaType: clip(tray.mediaType, 60),
+    mediaColor: clip(tray.mediaColor, 40),
+  };
+}
+
+function shapeOutputTray(tray: PrinterOutputTray, detailed: boolean) {
+  return {
+    name: clip(tray.name, detailed ? 80 : 60),
+    maxCapacity: tray.maxCapacity,
+    capacityUnit: tray.capacityUnit,
+    remaining: formatCapacityLevel(tray.remainingCapacity),
+  };
+}
+
+function shapeCover(cover: PrinterCover) {
+  return {
+    name: clip(cover.name, 60),
+    status: cover.status,
+  };
+}
+
+function shapeWebPaperTray(tray: PrinterWebPaperTray) {
+  return {
+    name: clip(tray.name, 60),
+    size: clip(tray.size, 60),
+    mediaType: clip(tray.mediaType, 40),
+    remaining: clip(tray.remaining, 40),
+  };
+}
+
+function shapeWebDetail(detail: PrinterWebDetail) {
+  return {
+    label: clip(detail.label, 50),
+    value: clip(detail.value, 80),
+  };
+}
+
+function shapeUsageEntry(entry: PrinterUsageEntry) {
+  return {
+    label: clip(entry.label, 50),
+    count: entry.count,
+  };
+}
+
+function shapeUsageBySize(entry: PrinterUsageBySize) {
+  return {
+    size: clip(entry.size, 40),
+    simplexBw: entry.simplexBw,
+    simplexColor: entry.simplexColor,
+    duplexBw: entry.duplexBw,
+    duplexColor: entry.duplexColor,
+  };
+}
+
+function shapeUsageSummary(usage: PrinterWebUsage) {
+  return {
+    firstPrintingDate: clip(usage.firstPrintingDate, 40),
+    totalPages: usage.totalPages,
+    bwPages: usage.bwPages,
+    colorPages: usage.colorPages,
+    simplexPages: usage.simplexPages,
+    duplexPages: usage.duplexPages,
+  };
+}
+
+function shapeUsageDetailed(usage: PrinterWebUsage) {
+  return {
+    ...shapeUsageSummary(usage),
+    bySize: usage.bySize.map(shapeUsageBySize),
+    byFunction: usage.byFunction.slice(0, 20).map(shapeUsageEntry),
+    byLanguage: usage.byLanguage.slice(0, 12).map(shapeUsageEntry),
+    details: usage.details.slice(0, 12).map(shapeWebDetail),
+  };
+}
+
+function printerNotes(outcome: PrinterOutcome): string[] {
+  const notes: string[] = [];
+  if (outcome.error) {
+    notes.push(`Probe failed: ${clip(outcome.error, 110) ?? "unknown error"}`);
+    return notes;
+  }
+
+  const report = outcome.report;
+  if (!report) {
+    return notes;
+  }
+
+  if (!report.snmp.reachable) {
+    notes.push(`SNMP: ${clip(report.snmp.error ?? "no reply", 60) ?? "no reply"}`);
+  } else if (report.snmp.tablesError) {
+    notes.push(`SNMP tables: ${clip(report.snmp.tablesError, 60) ?? "incomplete"}`);
+  }
+
+  if (!report.web.reachable) {
+    notes.push(`Web: ${clip(report.web.error ?? "no response", 60) ?? "no response"}`);
+  } else {
+    if (report.web.requiresPassword) {
+      notes.push("Web status page requires a password");
+    }
+    if (report.web.usageError) {
+      notes.push(`Web usage: ${clip(report.web.usageError, 60) ?? "unavailable"}`);
+    }
+  }
+
+  if (report.supplies.length === 0) {
+    if (!report.online) {
+      notes.push("No response from SNMP or the web status page");
+    } else if (report.web.requiresPassword && !report.snmp.reachable) {
+      notes.push(
+        "Ink levels unavailable: SNMP did not respond and the web page requires a password",
+      );
+    } else {
+      notes.push("Printer did not report ink levels");
+    }
+  }
+
+  return notes;
+}
+
+function trayLines(report: PrinterStatusReport): string[] {
+  if (report.web.paperTrays.length > 0) {
+    return report.web.paperTrays.slice(0, 4).map((tray) => {
+      const name = clip(tray.name, 30) ?? "Tray";
+      const details = [tray.size, tray.mediaType, tray.remaining]
+        .map((value) => clip(value, 28))
+        .filter(Boolean)
+        .join(", ");
+      return details ? `${name}: ${details}` : name;
+    });
+  }
+
+  return report.inputTrays.slice(0, 4).map((tray) => {
+    const name = clip(tray.name, 30) ?? "Tray";
+    const max =
+      tray.maxCapacity !== null
+        ? `max ${tray.maxCapacity} ${tray.capacityUnit ?? ""}`.trim()
+        : null;
+    const level =
+      tray.currentLevel !== null ? `level ${formatCapacityLevel(tray.currentLevel)}` : null;
+    const size = formatMediaSize(tray.mediaWidthMm, tray.mediaLengthMm);
+    const details = [max, level, size].filter(Boolean).join(", ");
+    return details ? `${name}: ${details}` : name;
+  });
+}
+
+function shapeSingleDigest(
+  outcome: PrinterOutcome,
+  discoveryError: string | null,
+): Record<string, unknown> {
+  const target = outcome.target;
+  const report = outcome.report;
+  if (!report) {
+    return {
+      ip: target.ip,
+      label: clip(target.label, 80),
+      model: clip(target.model, 60),
+      location: clip(target.location, 60),
+      online: false,
+      error: clip(outcome.error, 120),
+      discoveryError: clip(discoveryError, 120),
+    };
+  }
+
+  const notes = printerNotes(outcome);
+  if (discoveryError) {
+    notes.push(`Discovery: ${clip(discoveryError, 60) ?? "failed"}`);
+  }
+
+  return {
+    ip: report.ip,
+    label: clip(target.label, 60),
+    location: clip(target.location, 60),
+    model: clip(report.model ?? target.model, 60),
+    name: clip(report.name, 60),
+    serial: clip(report.serial, 60),
+    firmware: clip(report.firmware, 60),
+    hardwareVersion: clip(report.hardwareVersion, 40),
+    online: report.online,
+    status: clip(report.status, 60),
+    deviceStatus: clip(report.deviceStatus, 40),
+    display: clip(report.display, 80),
+    errorState: report.errorState.slice(0, 6),
+    uptimeSeconds: report.uptimeSeconds,
+    network: {
+      hostname: clip(report.network.hostname, 60),
+      interface: clip(report.network.interface, 80),
+      macAddress: clip(report.network.macAddress, 40),
+      linkUp: report.network.linkUp,
+      addresses: report.network.addresses.map(formatNetworkAddress),
+    },
+    counters: {
+      lifeCount: report.counters.lifeCount,
+      lifeCountUnit: report.counters.lifeCountUnit,
+    },
+    supplies: report.supplies.map((supply) => shapeSupply(supply, false, true)),
+    inputTrays: report.inputTrays.slice(0, 6).map((tray) => shapeInputTray(tray, false)),
+    outputTrays: report.outputTrays.slice(0, 4).map((tray) => shapeOutputTray(tray, false)),
+    covers: report.covers
+      .filter((cover) => cover.status !== "closed")
+      .slice(0, 6)
+      .map(shapeCover),
+    mediaPaths: report.mediaPaths.slice(0, 4),
+    languages: report.languages.slice(0, 8),
+    web: {
+      reachable: report.web.reachable,
+      requiresPassword: report.web.requiresPassword,
+      scannerStatus: clip(report.web.scannerStatus, 60),
+      paperTrays: report.web.paperTrays.slice(0, 4).map(shapeWebPaperTray),
+      details: report.web.details.slice(0, 6).map(shapeWebDetail),
+      usage: report.web.usage ? shapeUsageSummary(report.web.usage) : null,
+      usageError: clip(report.web.usageError, 80),
+    },
+    snmp: {
+      reachable: report.snmp.reachable,
+      error: clip(report.snmp.error, 80),
+      tablesError: clip(report.snmp.tablesError, 80),
+    },
+    note: notes.join("; ") || null,
+  };
+}
+
+function shapeOutcomeDetailed(
+  outcome: PrinterOutcome,
+  discoveryError: string | null,
+): Record<string, unknown> {
+  const target = outcome.target;
+  const report = outcome.report;
+  if (!report) {
+    return {
+      ip: target.ip,
+      label: clip(target.label, 80),
+      model: clip(target.model, 60),
+      location: clip(target.location, 60),
+      online: false,
+      error: clip(outcome.error, 120),
+      discoveryError: clip(discoveryError, 120),
+    };
+  }
+
+  return {
+    ip: report.ip,
+    label: clip(target.label, 80),
+    location: clip(target.location, 60),
+    model: clip(report.model ?? target.model, 60),
+    name: clip(report.name, 80),
+    serial: clip(report.serial, 60),
+    firmware: clip(report.firmware, 60),
+    hardwareVersion: clip(report.hardwareVersion, 40),
+    status: clip(report.status, 80),
+    deviceStatus: clip(report.deviceStatus, 40),
+    display: clip(report.display, 120),
+    online: report.online,
+    errorState: report.errorState.slice(0, 10),
+    uptimeSeconds: report.uptimeSeconds,
+    network: {
+      hostname: clip(report.network.hostname, 80),
+      description: clip(report.network.description, 120),
+      interface: clip(report.network.interface, 120),
+      macAddress: clip(report.network.macAddress, 40),
+      linkUp: report.network.linkUp,
+      addresses: report.network.addresses.map((address) => ({
+        ip: address.ip,
+        mask: address.mask,
+      })),
+    },
+    counters: {
+      lifeCount: report.counters.lifeCount,
+      lifeCountUnit: report.counters.lifeCountUnit,
+    },
+    supplies: report.supplies.map((supply) => shapeSupply(supply, true)),
+    inputTrays: report.inputTrays.map((tray) => shapeInputTray(tray, true)),
+    outputTrays: report.outputTrays.map((tray) => shapeOutputTray(tray, true)),
+    covers: report.covers.map(shapeCover),
+    mediaPaths: report.mediaPaths,
+    languages: report.languages,
+    web: {
+      reachable: report.web.reachable,
+      requiresPassword: report.web.requiresPassword,
+      error: clip(report.web.error, 100),
+      scannerStatus: clip(report.web.scannerStatus, 80),
+      paperTrays: report.web.paperTrays.map(shapeWebPaperTray),
+      details: report.web.details.map(shapeWebDetail),
+      usage: report.web.usage ? shapeUsageDetailed(report.web.usage) : null,
+      usageError: clip(report.web.usageError, 100),
+    },
+    snmp: {
+      reachable: report.snmp.reachable,
+      error: clip(report.snmp.error, 100),
+      tablesError: clip(report.snmp.tablesError, 100),
+    },
+    installed: target.installed.slice(0, 4),
+    discoveryError: clip(discoveryError, 120),
+    note: printerNotes(outcome).join("; ") || null,
+  };
+}
+
+function shapeOutcomeList(outcome: PrinterOutcome): Record<string, unknown> {
+  const target = outcome.target;
+  const report = outcome.report;
+  if (!report) {
+    return {
+      ip: target.ip,
+      label: clip(target.label, 60),
+      model: clip(target.model, 50),
+      online: false,
+      error: clip(outcome.error, 100),
+    };
+  }
+
+  return {
+    ip: report.ip,
+    label: clip(target.label, 50),
+    model: clip(report.model ?? target.model, 50),
+    online: report.online,
+    status: clip(report.status, 40),
+    errorState: report.errorState.slice(0, 4),
+    firmware: clip(report.firmware, 40),
+    lifeCount: report.counters.lifeCount,
+    lifeCountUnit: report.counters.lifeCountUnit,
+    addresses: report.network.addresses.slice(0, 3).map(formatNetworkAddress),
+    supplies: report.supplies.map((supply) => shapeSupply(supply, false, false)),
+    trays: trayLines(report).slice(0, 3),
+    note: clip(printerNotes(outcome).join("; "), 80),
+  };
+}
+
+function printerSummary(outcomes: PrinterOutcome[], totalKnown: number): string {
+  if (outcomes.length === 1) {
+    const outcome = outcomes[0];
+    const name =
+      outcome.report?.model ?? outcome.target.model ?? outcome.target.label ?? outcome.target.ip;
+    const supplies = outcome.report?.supplies ?? [];
+    const measured = supplies.filter((supply) => supply.percent !== null);
+    if (measured.length > 0) {
+      const lowest = measured.reduce((low, supply) =>
+        (supply.percent ?? 0) < (low.percent ?? 0) ? supply : low,
+      );
+      return `${clip(name, 40) ?? outcome.target.ip} · ${measured.length} supplies · lowest ${supplyDisplayName(lowest)} ${lowest.percent}%`;
+    }
+    if (supplies.length > 0) {
+      return `${clip(name, 40) ?? outcome.target.ip} · ${supplies.length} supplies · level not reported`;
+    }
+    return `${clip(name, 40) ?? outcome.target.ip} · ink unavailable`;
+  }
+
+  const withInk = outcomes.filter((item) => (item.report?.supplies.length ?? 0) > 0).length;
+  const unreachable = outcomes.filter((item) => !(item.report?.online ?? false)).length;
+  const parts = [`${outcomes.length} printers`, `${withInk} with ink data`];
+  if (unreachable > 0) {
+    parts.push(`${unreachable} no response`);
+  }
+  if (totalKnown > outcomes.length) {
+    parts.push(`${totalKnown - outcomes.length} not probed`);
+  }
+  return parts.join(" · ");
+}
+
 const machineSpecs: AgentTool = {
   name: "get_machine_specs",
   label: "Reading computer specifications",
@@ -265,8 +865,10 @@ const machineSpecs: AgentTool = {
     additionalProperties: false,
   },
   async run(_args, ctx) {
-    const logs = await ctx.logs(STATIC_LOGS_TTL_MS);
-    const resources = await ctx.resourceHistory();
+    const [logs, resources] = await Promise.all([
+      ctx.logs(STATIC_LOGS_TTL_MS),
+      ctx.resourceHistory(),
+    ]);
     const last = resources.value.at(-1) ?? null;
     const machine = logs.value.machine;
     const os = logs.value.os;
@@ -365,8 +967,10 @@ const batteryHealth: AgentTool = {
     additionalProperties: false,
   },
   async run(_args, ctx) {
-    const logs = await ctx.logs(STATIC_LOGS_TTL_MS);
-    const resources = await ctx.resourceHistory();
+    const [logs, resources] = await Promise.all([
+      ctx.logs(STATIC_LOGS_TTL_MS),
+      ctx.resourceHistory(),
+    ]);
     const battery = logs.value.battery;
     const live = resources.value.at(-1) ?? null;
 
@@ -527,6 +1131,119 @@ const storageHealth: AgentTool = {
         })),
       },
       logs.cached,
+    );
+  },
+};
+
+const printerStatus: AgentTool = {
+  name: "get_printer_status",
+  label: "Reading printer status, supplies, and network details",
+  description:
+    "Reads a network printer's model, serial, firmware, status, errors, uptime, network addresses, ink or toner, paper trays, covers, page and usage counts, languages, and Epson web page details over SNMP and HTTP. Without an IP, probes saved and installed printers.",
+  parameters: {
+    type: "object",
+    properties: {
+      ip: {
+        type: "string",
+        description: "Printer IPv4 address. Omit to probe saved and installed printers.",
+      },
+      community: {
+        type: "string",
+        description: "SNMP community string. Defaults to public.",
+      },
+    },
+    additionalProperties: false,
+  },
+  async run(args) {
+    const record = asRecord(args);
+    const rawIp = readString(record.ip);
+    const community = readString(record.community) ?? DEFAULT_SNMP_COMMUNITY;
+
+    if (community.length > 64) {
+      throw new TypeError("The SNMP community string is too long.");
+    }
+    if (/[^\x20-\x7e]/.test(community)) {
+      throw new TypeError("The SNMP community string must be printable ASCII.");
+    }
+
+    const known = await loadKnownPrinters();
+    let targets: KnownPrinter[];
+    let requestedIp: string | null = null;
+
+    if (rawIp) {
+      const ip = parsePrinterIp(rawIp);
+      if (!ip) {
+        throw new TypeError(`${rawIp} is not a valid IPv4 address.`);
+      }
+      requestedIp = ip;
+      const match = known.printers.find((item) => item.ip === ip);
+      targets = [
+        match ?? { ip, label: null, model: null, location: null, installed: [] },
+      ];
+    } else if (known.printers.length === 0) {
+      if (known.discoveryError) {
+        throw new Error(`Could not read saved printers: ${known.discoveryError}`);
+      }
+      const probedAt = formatWhen(Date.now());
+      const note =
+        "No printer devices are saved in Connection and no installed print queue has an IP address.";
+      return result(
+        "No saved printers",
+        { probedAt, total: 0, probed: 0, returned: 0, dropped: 0, notProbed: 0, printers: [], note },
+        { probedAt, total: 0, discoveryError: null, note },
+      );
+    } else {
+      targets = known.printers;
+    }
+
+    const totalKnown = targets.length;
+    const selected = targets.slice(0, MAX_PRINTERS_PER_CALL);
+    const outcomes = await Promise.all(
+      selected.map(async (target): Promise<PrinterOutcome> => {
+        try {
+          const report = await invoke<PrinterStatusReport>("printer_status", {
+            ip: target.ip,
+            community,
+          });
+          return { target, report, error: null };
+        } catch (error) {
+          return { target, report: null, error: errorMessage(error) };
+        }
+      }),
+    );
+    const probedAt = formatWhen(Date.now());
+    const summary = printerSummary(outcomes, totalKnown);
+
+    if (requestedIp) {
+      const digest = shapeSingleDigest(outcomes[0], known.discoveryError);
+      const evidence = shapeOutcomeDetailed(outcomes[0], known.discoveryError);
+      return result(summary, digest, evidence);
+    }
+
+    const allShaped = outcomes.map(shapeOutcomeList);
+    const top = allShaped.slice(0, 4);
+    const notProbed = Math.max(0, totalKnown - outcomes.length);
+
+    return result(
+      summary,
+      {
+        probedAt,
+        totalKnown,
+        probed: outcomes.length,
+        returned: top.length,
+        dropped: Math.max(0, outcomes.length - top.length),
+        notProbed,
+        discoveryError: clip(known.discoveryError, 120),
+        printers: top,
+      },
+      {
+        probedAt,
+        totalKnown,
+        probed: outcomes.length,
+        notProbed,
+        discoveryError: known.discoveryError,
+        printers: allShaped,
+      },
     );
   },
 };
@@ -1484,6 +2201,7 @@ export const AGENT_TOOLS: AgentTool[] = [
   machineSpecs,
   batteryHealth,
   storageHealth,
+  printerStatus,
   listServices,
   listProcesses,
   checkSignatures,
@@ -1491,6 +2209,7 @@ export const AGENT_TOOLS: AgentTool[] = [
   auditProcessBinaries,
   serviceAction,
   stopProcess,
+  runShellCommand,
   powerHistory,
   systemEvents,
   readEvidence,

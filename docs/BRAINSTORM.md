@@ -123,8 +123,10 @@ Grouped by what the desk actually gets tickets about:
 
 This is where a diagnostic tool becomes a liability. Non-negotiables:
 
-- **Allowlist only.** No arbitrary shell or PowerShell execution. Every action
-  is a registered, reviewed unit.
+- **Registered actions plus one reviewed command.** Structured actions stay
+  allowlisted. A generated PowerShell or CMD command is shown in full, reviewed
+  by the app, and confirmed by the technician. It is never an unattended shell
+  session.
 - **Four-step contract:** dry-run, apply, verify, rollback. No rollback = must
   be flagged irreversible in the UI.
 - **Risk tiers:**

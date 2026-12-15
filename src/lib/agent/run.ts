@@ -14,7 +14,6 @@ import {
   asRecord,
   estimateTokens,
   formatWhen,
-  jsonSize,
   readNumber,
   readString,
 } from "@/lib/agent/shape";
@@ -45,12 +44,9 @@ import type { ProcessListSample, ProcessSample } from "@/types/processes";
 import type { ResourceSample } from "@/types/resources";
 import type { ServiceListSnapshot } from "@/types/services";
 
-const MAX_ROUNDS = 8;
-const MAX_TOOL_CALLS = 12;
 const MAX_ACTIONS_PER_RUN = 3;
-const MAX_INPUT_TOKENS = 24_000;
+export const MAX_INPUT_TOKENS = 24_000;
 const MAX_HISTORY_TOKENS = 6_000;
-const MAX_ROUND_DIGEST_CHARS = 6_000;
 const TOOL_TIMEOUT_MS = 30_000;
 const LOGS_PRELOAD_TTL_MS = 60_000;
 const BATTERY_REPORT_TTL_MS = 5 * 60_000;
@@ -60,7 +56,11 @@ const MAX_TOOL_ATTEMPTS = 2;
 const TOOL_RETRY_DELAY_MS = 500;
 const MAX_EMPTY_REPLY_REPAIRS = 1;
 
-function buildContextSnapshot(screen: string): AgentSnapshot {
+function buildContextSnapshot(
+  screen: string,
+  autoApprove: boolean,
+  allowRegistry: boolean,
+): AgentSnapshot {
   const last = (preloadCache.resourceSamples ?? []).at(-1) ?? null;
 
   return {
@@ -71,17 +71,24 @@ function buildContextSnapshot(screen: string): AgentSnapshot {
     cpu: last?.cpuBrand ?? null,
     memoryGb: last?.memoryTotal ? Math.round(last.memoryTotal / 1024 ** 3) : null,
     uptimeSeconds: last?.uptime ?? null,
+    autoApprove,
+    allowRegistry,
   };
 }
 
 function createToolContext({
   onConfirm,
   autoApprove,
+  allowRegistry,
   signal,
   runId,
 }: {
-  onConfirm: (proposal: ActionProposal) => Promise<ConfirmationResult>;
+  onConfirm: (
+    proposal: ActionProposal,
+    options?: { requireManual?: boolean },
+  ) => Promise<ConfirmationResult>;
   autoApprove: boolean;
+  allowRegistry: boolean;
   signal: AbortSignal;
   runId: string;
 }): ToolContext {
@@ -93,6 +100,7 @@ function createToolContext({
     redact: true,
     requestConfirmation: onConfirm,
     autoApprove,
+    allowRegistry,
     signal,
     runId,
     logs: async (maxAgeMs = LOGS_PRELOAD_TTL_MS) => {
@@ -169,6 +177,9 @@ function addUsage(total: AgentUsage, reply: ChatReply): AgentUsage {
     promptTokens: sumTokens(total.promptTokens, reply.promptTokens),
     completionTokens: sumTokens(total.completionTokens, reply.completionTokens),
     totalTokens: sumTokens(total.totalTokens, reply.tokens),
+    // The last provider turn is the closest read on current context fill.
+    contextTokens: reply.promptTokens ?? total.contextTokens,
+    costUsd: sumTokens(total.costUsd, reply.costUsd),
   };
 }
 
@@ -329,12 +340,21 @@ export async function runAgent({
   autoApprove: boolean;
   signal: AbortSignal;
   onStep: (step: AgentStep) => void;
-  onConfirm: (proposal: ActionProposal) => Promise<ConfirmationResult>;
+  onConfirm: (
+    proposal: ActionProposal,
+    options?: { requireManual?: boolean },
+  ) => Promise<ConfirmationResult>;
 }): Promise<AgentRunResult> {
   const settings = activeProvider(config);
   const model = settings.models.find((item) => item.id === settings.model);
   const runId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-  const ctx = createToolContext({ onConfirm, autoApprove, signal, runId });
+  const ctx = createToolContext({
+    onConfirm,
+    autoApprove,
+    allowRegistry: config.allowRegistry,
+    signal,
+    runId,
+  });
   const tools = toolDefinitions(AGENT_TOOLS);
   const toolTokens = estimateTokens(tools);
 
@@ -352,15 +372,22 @@ export async function runAgent({
     promptTokens: null,
     completionTokens: null,
     totalTokens: null,
+    contextTokens: null,
+    costUsd: null,
   };
 
   const conversation: ChatMessage[] = [
-    { role: "system", content: buildSystemPrompt(buildContextSnapshot(screen)) },
+    {
+      role: "system",
+      content: buildSystemPrompt(
+        buildContextSnapshot(screen, autoApprove, config.allowRegistry),
+      ),
+    },
     ...trimHistory(history),
     { role: "user", content: question },
   ];
 
-  for (let round = 0; round < MAX_ROUNDS; round += 1) {
+  for (;;) {
     if (signal.aborted) {
       throw new ChatCancelledError();
     }
@@ -452,8 +479,6 @@ export async function runAgent({
       tool_calls: reply.toolCalls,
     });
 
-    let roundDigestChars = 0;
-
     for (let callIndex = 0; callIndex < reply.toolCalls.length; callIndex += 1) {
       const call = reply.toolCalls[callIndex];
 
@@ -461,30 +486,6 @@ export async function runAgent({
         throw new ChatCancelledError();
       }
 
-      const toolBudgetReached = toolCalls >= MAX_TOOL_CALLS;
-      const roundBudgetReached = roundDigestChars > MAX_ROUND_DIGEST_CHARS;
-
-      if (toolBudgetReached || roundBudgetReached) {
-        partial = true;
-        notice =
-          notice ??
-          (toolBudgetReached
-            ? "The investigation reached its tool budget."
-            : "The investigation reached its per-round evidence budget.");
-        // Every announced tool call needs a response, or the next provider
-        // turn is invalid. Answer the remainder with a budget error.
-        const reason = toolBudgetReached
-          ? "Tool budget reached."
-          : "Round evidence budget reached. Use read_evidence for detail.";
-        for (const pending of reply.toolCalls.slice(callIndex)) {
-          conversation.push({
-            role: "tool",
-            tool_call_id: pending.id,
-            content: JSON.stringify({ error: reason }),
-          });
-        }
-        break;
-      }
       toolCalls += 1;
 
       const tool = AGENT_TOOLS.find((item) => item.name === call.function.name);
@@ -555,7 +556,6 @@ export async function runAgent({
         steps = upsertStep(steps, step);
         onStep(step);
 
-        roundDigestChars += jsonSize(output.digest);
         conversation.push({
           role: "tool",
           tool_call_id: call.id,
@@ -614,7 +614,7 @@ export async function runAgent({
   }
 
   partial = true;
-  notice = notice ?? "The investigation reached its round limit.";
+  notice = notice ?? "The investigation reached its context budget.";
 
   try {
     const final = await requestWithRetry(

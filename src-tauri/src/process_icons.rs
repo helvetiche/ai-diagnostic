@@ -42,9 +42,9 @@ fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
     Some(output)
 }
 
-unsafe fn icon_to_png(icon: HICON) -> Option<Vec<u8>> {
+fn icon_to_png(icon: HICON) -> Option<Vec<u8>> {
     let mut icon_info = ICONINFO::default();
-    GetIconInfo(icon, &mut icon_info).ok()?;
+    unsafe { GetIconInfo(icon, &mut icon_info) }.ok()?;
 
     let result = (|| {
         if icon_info.hbmColor.is_invalid() {
@@ -52,11 +52,13 @@ unsafe fn icon_to_png(icon: HICON) -> Option<Vec<u8>> {
         }
 
         let mut bitmap = BITMAP::default();
-        let copied = GetObjectW(
-            HGDIOBJ(icon_info.hbmColor.0),
-            size_of::<BITMAP>() as i32,
-            Some(&mut bitmap as *mut BITMAP as *mut c_void),
-        );
+        let copied = unsafe {
+            GetObjectW(
+                HGDIOBJ(icon_info.hbmColor.0),
+                size_of::<BITMAP>() as i32,
+                Some(&mut bitmap as *mut BITMAP as *mut c_void),
+            )
+        };
         if copied == 0 || bitmap.bmWidth <= 0 || bitmap.bmHeight <= 0 {
             return None;
         }
@@ -70,7 +72,7 @@ unsafe fn icon_to_png(icon: HICON) -> Option<Vec<u8>> {
         let mut color = vec![0u8; pixel_len];
         let mut mask = vec![0u8; pixel_len];
 
-        let dc = GetDC(None);
+        let dc = unsafe { GetDC(None) };
         if dc.is_invalid() {
             return None;
         }
@@ -92,27 +94,31 @@ unsafe fn icon_to_png(icon: HICON) -> Option<Vec<u8>> {
             bmiColors: [RGBQUAD::default()],
         };
 
-        let color_lines = GetDIBits(
-            dc,
-            icon_info.hbmColor,
-            0,
-            height,
-            Some(color.as_mut_ptr() as *mut c_void),
-            &mut header as *mut BITMAPINFO,
-            DIB_RGB_COLORS,
-        );
+        let color_lines = unsafe {
+            GetDIBits(
+                dc,
+                icon_info.hbmColor,
+                0,
+                height,
+                Some(color.as_mut_ptr() as *mut c_void),
+                &mut header as *mut BITMAPINFO,
+                DIB_RGB_COLORS,
+            )
+        };
 
         let mut mask_header = header;
-        let mask_lines = GetDIBits(
-            dc,
-            icon_info.hbmMask,
-            0,
-            height,
-            Some(mask.as_mut_ptr() as *mut c_void),
-            &mut mask_header as *mut BITMAPINFO,
-            DIB_RGB_COLORS,
-        );
-        let _ = ReleaseDC(None, dc);
+        let mask_lines = unsafe {
+            GetDIBits(
+                dc,
+                icon_info.hbmMask,
+                0,
+                height,
+                Some(mask.as_mut_ptr() as *mut c_void),
+                &mut mask_header as *mut BITMAPINFO,
+                DIB_RGB_COLORS,
+            )
+        };
+        let _ = unsafe { ReleaseDC(None, dc) };
 
         if color_lines != height as i32 {
             return None;
@@ -135,10 +141,10 @@ unsafe fn icon_to_png(icon: HICON) -> Option<Vec<u8>> {
     })();
 
     if !icon_info.hbmColor.is_invalid() {
-        let _ = DeleteObject(HGDIOBJ(icon_info.hbmColor.0));
+        let _ = unsafe { DeleteObject(HGDIOBJ(icon_info.hbmColor.0)) };
     }
     if !icon_info.hbmMask.is_invalid() {
-        let _ = DeleteObject(HGDIOBJ(icon_info.hbmMask.0));
+        let _ = unsafe { DeleteObject(HGDIOBJ(icon_info.hbmMask.0)) };
     }
 
     result
@@ -165,7 +171,7 @@ fn extract_icon_png(path: &str) -> Option<Vec<u8>> {
         return None;
     }
 
-    let png = unsafe { icon_to_png(info.hIcon) };
+    let png = icon_to_png(info.hIcon);
     unsafe {
         let _ = DestroyIcon(info.hIcon);
     }

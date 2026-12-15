@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
@@ -169,6 +170,14 @@ function pingRtt(state: DevicePingState | undefined): number | null {
   return result?.reachable ? result.rttMs : null;
 }
 
+function pingSnapshot(state: DevicePingState | undefined): DevicePing | null {
+  if (!state || state.state === "error") {
+    return null;
+  }
+
+  return state.state === "done" ? state.result : state.last;
+}
+
 function Chip({
   children,
   mono = false,
@@ -224,6 +233,170 @@ function StatNote({ children }: { children?: ReactNode }) {
   );
 }
 
+function averagePingTone(
+  averagePing: number | null,
+): "default" | "success" | "warning" | "critical" {
+  if (averagePing === null) {
+    return "default";
+  }
+
+  if (averagePing > 175) {
+    return "critical";
+  }
+
+  if (averagePing > 100) {
+    return "warning";
+  }
+
+  return "success";
+}
+
+function DevicesStatTile({
+  total,
+  online,
+  offline,
+  pending,
+}: {
+  total: number;
+  online: number;
+  offline: number;
+  pending: number;
+}) {
+  const checkedPercent = total > 0 ? ((online + offline) / total) * 100 : 0;
+
+  return (
+    <div>
+      <Reading
+        label="Devices"
+        value={String(total)}
+        icon={<DesktopTowerIcon size={12} />}
+        size="compact"
+        status={pending > 0 ? <StatChip>{pending} checking</StatChip> : undefined}
+      />
+      <div className="mt-auto">
+        <Meter
+          label="Devices checked"
+          value={checkedPercent}
+          tone={total > 0 && online + offline === total ? "success" : "neutral"}
+        />
+        <StatNote>{total === 0 ? "Nothing tracked yet" : "Catalog and shared"}</StatNote>
+      </div>
+    </div>
+  );
+}
+
+function OnlineStatTile({
+  total,
+  online,
+  degraded,
+}: {
+  total: number;
+  online: number;
+  degraded: number;
+}) {
+  const onlinePercent = total > 0 ? (online / total) * 100 : 0;
+
+  return (
+    <div>
+      <Reading
+        label="Online"
+        value={String(online)}
+        tone={online > 0 ? "success" : "default"}
+        icon={<WifiHighIcon size={12} />}
+        size="compact"
+        status={
+          degraded > 0 ? (
+            <StatChip tone="warning">{degraded} degraded</StatChip>
+          ) : online > 0 ? (
+            <StatChip tone="success">live</StatChip>
+          ) : undefined
+        }
+      />
+      <div className="mt-auto">
+        <Meter
+          label="Online share"
+          value={onlinePercent}
+          tone={degraded > 0 ? "warning" : online > 0 ? "success" : "neutral"}
+        />
+        <StatNote>{online > 0 ? "Reachable" : "None online"}</StatNote>
+      </div>
+    </div>
+  );
+}
+
+function OfflineStatTile({
+  total,
+  offline,
+  pending,
+}: {
+  total: number;
+  offline: number;
+  pending: number;
+}) {
+  const offlinePercent = total > 0 ? (offline / total) * 100 : 0;
+
+  return (
+    <div>
+      <Reading
+        label="Offline"
+        value={String(offline)}
+        tone={offline > 0 ? "critical" : "default"}
+        icon={<WifiSlashIcon size={12} />}
+        size="compact"
+        status={
+          offline > 0 ? (
+            <StatChip tone="critical">no reply</StatChip>
+          ) : pending > 0 ? (
+            <StatChip>{pending} checking</StatChip>
+          ) : total > 0 ? (
+            <StatChip tone="success">all up</StatChip>
+          ) : undefined
+        }
+      />
+      <div className="mt-auto">
+        <Meter
+          label="Offline share"
+          value={offlinePercent}
+          tone={offline > 0 ? "critical" : "neutral"}
+        />
+        <StatNote>{offline > 0 ? "Not reachable" : "None offline"}</StatNote>
+      </div>
+    </div>
+  );
+}
+
+function AveragePingStatTile({
+  averagePing,
+  responded,
+}: {
+  averagePing: number | null;
+  responded: number;
+}) {
+  const quality = averagePing === null ? null : pingQuality(averagePing);
+
+  return (
+    <div>
+      <Reading
+        label="Avg ping"
+        value={averagePing === null ? "—" : String(Math.round(averagePing))}
+        unit={averagePing === null ? undefined : "ms"}
+        tone={averagePingTone(averagePing)}
+        icon={<PulseIcon size={12} />}
+        size="compact"
+        status={averagePing === null ? undefined : <StatChip>{responded} responding</StatChip>}
+      />
+      <div className="mt-auto">
+        <Meter
+          label="Ping quality"
+          value={quality?.quality ?? 0}
+          tone={quality?.tone ?? "neutral"}
+        />
+        <StatNote>{averagePing === null ? "No replies yet" : "Average RTT"}</StatNote>
+      </div>
+    </div>
+  );
+}
+
 function ConnectionStats({
   total,
   online,
@@ -241,109 +414,12 @@ function ConnectionStats({
   responded: number;
   averagePing: number | null;
 }) {
-  const averageTone: "default" | "success" | "warning" | "critical" =
-    averagePing === null
-      ? "default"
-      : averagePing > 175
-        ? "critical"
-        : averagePing > 100
-          ? "warning"
-          : "success";
-  const quality = averagePing === null ? null : pingQuality(averagePing);
-  const checkedPercent = total > 0 ? ((online + offline) / total) * 100 : 0;
-  const onlinePercent = total > 0 ? (online / total) * 100 : 0;
-  const offlinePercent = total > 0 ? (offline / total) * 100 : 0;
-
   return (
     <div className="grid grid-cols-4 divide-x divide-border-subtle border border-border [&>div]:flex [&>div]:min-w-0 [&>div]:flex-col [&>div]:p-3 sm:[&>div]:p-4">
-      <div>
-        <Reading
-          label="Devices"
-          value={String(total)}
-          icon={<DesktopTowerIcon size={12} />}
-          size="compact"
-          status={pending > 0 ? <StatChip>{pending} checking</StatChip> : undefined}
-        />
-        <div className="mt-auto">
-          <Meter
-            label="Devices checked"
-            value={checkedPercent}
-            tone={total > 0 && online + offline === total ? "success" : "neutral"}
-          />
-          <StatNote>{total === 0 ? "Nothing tracked yet" : "Catalog and shared"}</StatNote>
-        </div>
-      </div>
-      <div>
-        <Reading
-          label="Online"
-          value={String(online)}
-          tone={online > 0 ? "success" : "default"}
-          icon={<WifiHighIcon size={12} />}
-          size="compact"
-          status={
-            degraded > 0 ? (
-              <StatChip tone="warning">{degraded} degraded</StatChip>
-            ) : online > 0 ? (
-              <StatChip tone="success">live</StatChip>
-            ) : undefined
-          }
-        />
-        <div className="mt-auto">
-          <Meter
-            label="Online share"
-            value={onlinePercent}
-            tone={degraded > 0 ? "warning" : online > 0 ? "success" : "neutral"}
-          />
-          <StatNote>{online > 0 ? "Reachable" : "None online"}</StatNote>
-        </div>
-      </div>
-      <div>
-        <Reading
-          label="Offline"
-          value={String(offline)}
-          tone={offline > 0 ? "critical" : "default"}
-          icon={<WifiSlashIcon size={12} />}
-          size="compact"
-          status={
-            offline > 0 ? (
-              <StatChip tone="critical">no reply</StatChip>
-            ) : pending > 0 ? (
-              <StatChip>{pending} checking</StatChip>
-            ) : total > 0 ? (
-              <StatChip tone="success">all up</StatChip>
-            ) : undefined
-          }
-        />
-        <div className="mt-auto">
-          <Meter
-            label="Offline share"
-            value={offlinePercent}
-            tone={offline > 0 ? "critical" : "neutral"}
-          />
-          <StatNote>{offline > 0 ? "Not reachable" : "None offline"}</StatNote>
-        </div>
-      </div>
-      <div>
-        <Reading
-          label="Avg ping"
-          value={averagePing === null ? "—" : String(Math.round(averagePing))}
-          unit={averagePing === null ? undefined : "ms"}
-          tone={averageTone}
-          icon={<PulseIcon size={12} />}
-          size="compact"
-          status={
-            averagePing === null ? undefined : <StatChip>{responded} responding</StatChip>
-          }
-        />
-        <div className="mt-auto">
-          <Meter
-            label="Ping quality"
-            value={quality?.quality ?? 0}
-            tone={quality?.tone ?? "neutral"}
-          />
-          <StatNote>{averagePing === null ? "No replies yet" : "Average RTT"}</StatNote>
-        </div>
-      </div>
+      <DevicesStatTile total={total} online={online} offline={offline} pending={pending} />
+      <OnlineStatTile total={total} online={online} degraded={degraded} />
+      <OfflineStatTile total={total} offline={offline} pending={pending} />
+      <AveragePingStatTile averagePing={averagePing} responded={responded} />
     </div>
   );
 }
@@ -426,11 +502,11 @@ function ConnectionFilterPanel({
   onReset: () => void;
 }) {
   return (
-    <div
+    <dialog
+      open
       id="connection-filters"
-      role="dialog"
       aria-label="Filter devices"
-      className="pop-enter glass absolute top-full right-0 z-30 mt-2 max-h-[min(70vh,34rem)] w-[20rem] max-w-[calc(100vw-2rem)] overflow-y-auto p-4"
+      className="pop-enter glass absolute top-full right-0 bottom-auto left-auto z-30 m-0 mt-2 max-h-[min(70vh,34rem)] w-[20rem] max-w-[calc(100vw-2rem)] overflow-y-auto border-0 p-4"
     >
       <p className="text-[11px] font-medium text-foreground">Filters</p>
 
@@ -504,7 +580,7 @@ function ConnectionFilterPanel({
           Clear all
         </button>
       </div>
-    </div>
+    </dialog>
   );
 }
 
@@ -655,6 +731,38 @@ function CardFrame({
   );
 }
 
+function HistoryAside({ history, online }: { history: number[]; online: boolean }) {
+  return (
+    <div className="border border-border-subtle px-1 py-0.5">
+      <Sparkline
+        values={history}
+        width={112}
+        height={20}
+        color={online ? "var(--success)" : "var(--muted-foreground)"}
+      />
+    </div>
+  );
+}
+
+function AdapterSubline({ ip, name }: { ip: string; name: string | null }) {
+  return (
+    <p className="truncate text-[10px] leading-3 text-muted-foreground">
+      Adapter <span className="font-mono">{ip}</span>
+      {name ? ` (${name})` : ""}
+    </p>
+  );
+}
+
+function AdapterModeChip({ network }: { network: { adapterDhcp: boolean | null } }) {
+  const mode = adapterModeLabel(network);
+
+  if (!mode) {
+    return null;
+  }
+
+  return <Chip title={`This PC's adapter is ${mode.toLowerCase()}`}>{mode}</Chip>;
+}
+
 const DeviceCard = memo(function DeviceCard({
   entry,
   network,
@@ -672,16 +780,8 @@ const DeviceCard = memo(function DeviceCard({
   onDelete: (entry: DeviceCatalogEntry) => void;
   onShare: (entry: DeviceCatalogEntry) => void;
 }) {
-  const result: DevicePing | null =
-    pingState === undefined
-      ? null
-      : pingState.state === "done"
-        ? pingState.result
-        : pingState.state === "checking"
-          ? pingState.last
-          : null;
+  const result = pingSnapshot(pingState);
   const online = result?.reachable ?? false;
-  const adapterMode = adapterModeLabel(network);
 
   return (
     <CardFrame
@@ -694,30 +794,16 @@ const DeviceCard = memo(function DeviceCard({
       chips={
         <>
           <Chip>{deviceCategoryLabel(entry.category)}</Chip>
-          {adapterMode ? (
-            <Chip title={`This PC's adapter is ${adapterMode.toLowerCase()}`}>{adapterMode}</Chip>
-          ) : null}
+          {network ? <AdapterModeChip network={network} /> : null}
           <EntryChips entry={entry} />
         </>
       }
       subline={
         network?.adapterIp ? (
-          <p className="truncate text-[10px] leading-3 text-muted-foreground">
-            Adapter <span className="font-mono">{network.adapterIp}</span>
-            {network.adapterName ? ` (${network.adapterName})` : ""}
-          </p>
+          <AdapterSubline ip={network.adapterIp} name={network.adapterName} />
         ) : null
       }
-      aside={
-        <div className="border border-border-subtle px-1 py-0.5">
-          <Sparkline
-            values={history}
-            width={112}
-            height={20}
-            color={online ? "var(--success)" : "var(--muted-foreground)"}
-          />
-        </div>
-      }
+      aside={<HistoryAside history={history} online={online} />}
       body={result ? <PingLatency result={result} /> : null}
       footer={
         <div className="ml-auto flex items-center gap-2">
@@ -769,6 +855,67 @@ const AddDeviceCard = memo(function AddDeviceCard({ onClick }: { onClick: () => 
   );
 });
 
+function SharedPrinterHeader({
+  printer,
+  pingState,
+}: {
+  printer: SharedPrinter;
+  pingState: DevicePingState | undefined;
+}) {
+  return (
+    <>
+      <span className="truncate font-mono text-[11px] text-foreground">
+        {printer.ip ?? (printer.server ? `\\\\${printer.server}` : "Shared printer")}
+      </span>
+      {printer.ip ? (
+        <PingStatus value={pingState} />
+      ) : (
+        <StatusMark tone="muted">Shared</StatusMark>
+      )}
+    </>
+  );
+}
+
+function SharedPrinterChips({ printer }: { printer: SharedPrinter }) {
+  const reported = printer.status && printer.status !== "Normal" ? printer.status : null;
+
+  return (
+    <>
+      <Chip>Printer</Chip>
+      {printer.driver ? <Chip mono>{printer.driver}</Chip> : null}
+      <AdapterModeChip network={printer} />
+      {reported ? (
+        <Chip tone="warning" title="Reported by Windows">
+          {reported}
+        </Chip>
+      ) : null}
+      {printer.server ? <Chip mono>{`\\\\${printer.server}`}</Chip> : null}
+    </>
+  );
+}
+
+function SharedPrinterBody({
+  printer,
+  result,
+}: {
+  printer: SharedPrinter;
+  result: DevicePing | null;
+}) {
+  if (result) {
+    return <PingLatency result={result} />;
+  }
+
+  if (printer.ip) {
+    return null;
+  }
+
+  return (
+    <p className="border-t border-border-subtle pt-1.5 text-[10px] leading-3 text-muted-foreground">
+      Windows reports no address for this connection, so it cannot be pinged.
+    </p>
+  );
+}
+
 const SharedPrinterCard = memo(function SharedPrinterCard({
   printer,
   pingState,
@@ -778,77 +925,21 @@ const SharedPrinterCard = memo(function SharedPrinterCard({
   pingState: DevicePingState | undefined;
   history: number[];
 }) {
-  const result: DevicePing | null =
-    pingState === undefined
-      ? null
-      : pingState.state === "done"
-        ? pingState.result
-        : pingState.state === "checking"
-          ? pingState.last
-          : null;
+  const result = pingSnapshot(pingState);
   const online = result?.reachable ?? false;
-  const adapterMode = adapterModeLabel(printer);
-  const reported = printer.status && printer.status !== "Normal" ? printer.status : null;
 
   return (
     <CardFrame
-      header={
-        <>
-          <span className="truncate font-mono text-[11px] text-foreground">
-            {printer.ip ?? (printer.server ? `\\\\${printer.server}` : "Shared printer")}
-          </span>
-          {printer.ip ? (
-            <PingStatus value={pingState} />
-          ) : (
-            <StatusMark tone="muted">Shared</StatusMark>
-          )}
-        </>
-      }
+      header={<SharedPrinterHeader printer={printer} pingState={pingState} />}
       title={printer.name}
-      chips={
-        <>
-          <Chip>Printer</Chip>
-          {printer.driver ? <Chip mono>{printer.driver}</Chip> : null}
-          {adapterMode ? (
-            <Chip title={`This PC's adapter is ${adapterMode.toLowerCase()}`}>{adapterMode}</Chip>
-          ) : null}
-          {reported ? (
-            <Chip tone="warning" title="Reported by Windows">
-              {reported}
-            </Chip>
-          ) : null}
-          {printer.server ? <Chip mono>{`\\\\${printer.server}`}</Chip> : null}
-        </>
-      }
+      chips={<SharedPrinterChips printer={printer} />}
       subline={
         printer.adapterIp ? (
-          <p className="truncate text-[10px] leading-3 text-muted-foreground">
-            Adapter <span className="font-mono">{printer.adapterIp}</span>
-            {printer.adapterName ? ` (${printer.adapterName})` : ""}
-          </p>
+          <AdapterSubline ip={printer.adapterIp} name={printer.adapterName} />
         ) : null
       }
-      aside={
-        printer.ip ? (
-          <div className="border border-border-subtle px-1 py-0.5">
-            <Sparkline
-              values={history}
-              width={112}
-              height={20}
-              color={online ? "var(--success)" : "var(--muted-foreground)"}
-            />
-          </div>
-        ) : null
-      }
-      body={
-        result ? (
-          <PingLatency result={result} />
-        ) : printer.ip ? null : (
-          <p className="border-t border-border-subtle pt-1.5 text-[10px] leading-3 text-muted-foreground">
-            Windows reports no address for this connection, so it cannot be pinged.
-          </p>
-        )
-      }
+      aside={printer.ip ? <HistoryAside history={history} online={online} /> : null}
+      body={<SharedPrinterBody printer={printer} result={result} />}
     />
   );
 });
@@ -866,72 +957,450 @@ function printerEntry(printer: SystemPrinter): DeviceCatalogEntry {
   };
 }
 
-export function DeviceCatalogSection() {
-  const [catalog, setCatalog] = useState<DeviceCatalogEntry[]>(() => {
-    const stored = preloadCache.deviceCatalog;
-    const scan = preloadCache.printerScan;
-
-    if (!stored) {
-      return [];
-    }
-
-    return scan ? addMissingDeviceEntries(stored, scan.tcpIp.map(printerEntry)) : stored;
-  });
-  const [system, setSystem] = useState<Record<string, SystemPrinter>>(() => {
-    const scan = preloadCache.printerScan;
-    const byIp: Record<string, SystemPrinter> = {};
-
-    for (const printer of scan?.tcpIp ?? []) {
-      byIp[printer.ip] = printer;
-    }
-
-    return byIp;
-  });
-  const [shared, setShared] = useState<SharedPrinter[]>(
-    () => preloadCache.printerScan?.shared ?? [],
+function ErrorNotices({
+  syncError,
+  storeError,
+}: {
+  syncError: string | null;
+  storeError: string | null;
+}) {
+  return (
+    <>
+      {syncError ? (
+        <p className="text-[10px] leading-4 text-critical">Printer sync: {syncError}</p>
+      ) : null}
+      {storeError ? (
+        <p className="text-[10px] leading-4 text-critical">Catalog store: {storeError}</p>
+      ) : null}
+    </>
   );
-  const [syncError, setSyncError] = useState<string | null>(null);
-  const [storeError, setStoreError] = useState<string | null>(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerClosing, setDrawerClosing] = useState(false);
-  const [editing, setEditing] = useState<DeviceCatalogEntry | null>(null);
-  const [shareDevice, setShareDevice] = useState<DeviceCatalogEntry | null>(null);
-  const [shareClosing, setShareClosing] = useState(false);
-  const closeTimer = useRef<number | null>(null);
-  const shareCloseTimer = useRef<number | null>(null);
-  const syncStarted = useRef(false);
-  const loaded = useRef(preloadCache.deviceCatalog !== null);
-  const { pings, history, ping, clear } = useDevicePings();
-  const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [categoryFilter, setCategoryFilter] = useState<DeviceCategory | "all">("all");
-  const [sortKey, setSortKey] = useState<SortKey>("ip");
-  const [filterOpen, setFilterOpen] = useState(false);
-  const filterRootRef = useRef<HTMLDivElement>(null);
-  const filterButtonRef = useRef<HTMLButtonElement>(null);
+}
 
-  const syncPrinters = useCallback(async () => {
-    try {
-      const scan = await invoke<PrinterScan>("list_printers");
-      const byIp: Record<string, SystemPrinter> = {};
+function CatalogToolbar({
+  query,
+  onQueryChange,
+  filterOpen,
+  onToggleFilters,
+  activeFilterCount,
+  filterRootRef,
+  filterButtonRef,
+  catalogTotal,
+  visibleTotal,
+  statusFilter,
+  onStatus,
+  statusCounts,
+  categoryFilter,
+  onCategory,
+  categoryCounts,
+  sortKey,
+  onSort,
+  filtersActive,
+  onResetFilters,
+}: {
+  query: string;
+  onQueryChange: (value: string) => void;
+  filterOpen: boolean;
+  onToggleFilters: () => void;
+  activeFilterCount: number;
+  filterRootRef: RefObject<HTMLDivElement | null>;
+  filterButtonRef: RefObject<HTMLButtonElement | null>;
+  catalogTotal: number;
+  visibleTotal: number;
+  statusFilter: StatusFilter;
+  onStatus: (value: StatusFilter) => void;
+  statusCounts: Record<PingStatus, number>;
+  categoryFilter: DeviceCategory | "all";
+  onCategory: (value: DeviceCategory | "all") => void;
+  categoryCounts: Record<DeviceCategory, number>;
+  sortKey: SortKey;
+  onSort: (value: SortKey) => void;
+  filtersActive: boolean;
+  onResetFilters: () => void;
+}) {
+  return (
+    <Panel className="bg-transparent shadow-none">
+      <div className="flex flex-wrap items-center gap-2 p-3">
+        <div className="relative min-w-[12rem] flex-1">
+          <MagnifyingGlassIcon
+            size={13}
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
+          />
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => onQueryChange(event.target.value)}
+            placeholder="Search IP, name, model, or serial"
+            aria-label="Search devices"
+            className={cn(CONTROL_CLASS, "pl-9")}
+          />
+        </div>
 
-      for (const printer of scan.tcpIp) {
-        byIp[printer.ip] = printer;
+        <div className="relative" ref={filterRootRef}>
+          <Button
+            ref={filterButtonRef}
+            variant="quiet"
+            aria-expanded={filterOpen}
+            aria-controls="connection-filters"
+            onClick={onToggleFilters}
+          >
+            <SlidersHorizontalIcon size={13} aria-hidden="true" />
+            Filter
+            <FilterCount count={activeFilterCount} />
+          </Button>
+
+          {filterOpen ? (
+            <ConnectionFilterPanel
+              total={catalogTotal}
+              visible={visibleTotal}
+              statusFilter={statusFilter}
+              onStatus={onStatus}
+              statusCounts={statusCounts}
+              categoryFilter={categoryFilter}
+              onCategory={onCategory}
+              categoryCounts={categoryCounts}
+              sortKey={sortKey}
+              onSort={onSort}
+              active={filtersActive}
+              onReset={onResetFilters}
+            />
+          ) : null}
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
+function FilterEmptyNotice({ show }: { show: boolean }) {
+  if (!show) {
+    return null;
+  }
+
+  return (
+    <p className="text-[11px] text-muted-foreground">
+      No devices match the current search or filters.
+    </p>
+  );
+}
+
+function DeviceGrid({
+  entries,
+  system,
+  pings,
+  history,
+  onEdit,
+  onDelete,
+  onShare,
+  onAdd,
+}: {
+  entries: DeviceCatalogEntry[];
+  system: Record<string, SystemPrinter>;
+  pings: Record<string, DevicePingState>;
+  history: Record<string, number[]>;
+  onEdit: (entry: DeviceCatalogEntry) => void;
+  onDelete: (entry: DeviceCatalogEntry) => void;
+  onShare: (entry: DeviceCatalogEntry) => void;
+  onAdd: () => void;
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+      {entries.map((entry) => (
+        <DeviceCard
+          key={entry.ip}
+          entry={entry}
+          network={system[entry.ip]}
+          pingState={pings[entry.ip]}
+          history={history[entry.ip] ?? EMPTY_HISTORY}
+          onEdit={onEdit}
+          onDelete={onDelete}
+          onShare={onShare}
+        />
+      ))}
+      <AddDeviceCard onClick={onAdd} />
+    </div>
+  );
+}
+
+function SharedPrinterList({
+  printers,
+  pings,
+  history,
+}: {
+  printers: SharedPrinter[];
+  pings: Record<string, DevicePingState>;
+  history: Record<string, number[]>;
+}) {
+  if (printers.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-[11px] font-medium text-muted-foreground">Shared printers</p>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+        {printers.map((printer) => (
+          <SharedPrinterCard
+            key={`${printer.server}\\${printer.name}`}
+            printer={printer}
+            pingState={printer.ip ? pings[printer.ip] : undefined}
+            history={printer.ip ? (history[printer.ip] ?? EMPTY_HISTORY) : EMPTY_HISTORY}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function CatalogDrawers({
+  catalog,
+  drawerOpen,
+  drawerClosing,
+  editing,
+  onCloseDrawer,
+  onSubmitEntries,
+  shareDevice,
+  shareClosing,
+  onCloseShare,
+}: {
+  catalog: DeviceCatalogEntry[];
+  drawerOpen: boolean;
+  drawerClosing: boolean;
+  editing: DeviceCatalogEntry | null;
+  onCloseDrawer: () => void;
+  onSubmitEntries: (entries: DeviceCatalogEntry[]) => void;
+  shareDevice: DeviceCatalogEntry | null;
+  shareClosing: boolean;
+  onCloseShare: () => void;
+}) {
+  return (
+    <>
+      {drawerOpen ? (
+        <AddDeviceDrawer
+          closing={drawerClosing}
+          onClose={onCloseDrawer}
+          existing={catalog}
+          entry={editing}
+          onSubmit={onSubmitEntries}
+        />
+      ) : null}
+
+      {shareDevice ? (
+        <FileTransferDrawer
+          key={shareDevice.ip}
+          device={shareDevice}
+          closing={shareClosing}
+          onClose={onCloseShare}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function initialCatalog(): DeviceCatalogEntry[] {
+  const stored = preloadCache.deviceCatalog;
+  const scan = preloadCache.printerScan;
+
+  if (!stored) {
+    return [];
+  }
+
+  return scan ? addMissingDeviceEntries(stored, scan.tcpIp.map(printerEntry)) : stored;
+}
+
+function systemByIp(scan: PrinterScan | null): Record<string, SystemPrinter> {
+  const byIp: Record<string, SystemPrinter> = {};
+
+  for (const printer of scan?.tcpIp ?? []) {
+    byIp[printer.ip] = printer;
+  }
+
+  return byIp;
+}
+
+function collectTargets(catalog: DeviceCatalogEntry[], shared: SharedPrinter[]): string[] {
+  const all = [
+    ...catalog.map((entry) => entry.ip),
+    ...shared.flatMap((printer) => (printer.ip ? [printer.ip] : [])),
+  ];
+
+  return [...new Set(all)];
+}
+
+type CatalogStats = {
+  total: number;
+  online: number;
+  offline: number;
+  pending: number;
+  degraded: number;
+  responded: number;
+  averagePing: number | null;
+};
+
+function catalogStats(targets: string[], pings: Record<string, DevicePingState>): CatalogStats {
+  let online = 0;
+  let offline = 0;
+  let pending = 0;
+  let degraded = 0;
+  let responded = 0;
+  let rttTotal = 0;
+
+  for (const ip of targets) {
+    const state = pings[ip];
+
+    if (!state) {
+      pending += 1;
+      continue;
+    }
+
+    if (state.state === "error") {
+      offline += 1;
+      continue;
+    }
+
+    const result = state.state === "done" ? state.result : state.last;
+
+    if (!result) {
+      pending += 1;
+      continue;
+    }
+
+    if (result.reachable) {
+      online += 1;
+
+      if (result.lossPct > 0) {
+        degraded += 1;
       }
 
-      setSystem(byIp);
-      setShared(scan.shared);
-      preloadCache.setPrinterScan(scan);
-      setCatalog((current) => addMissingDeviceEntries(current, scan.tcpIp.map(printerEntry)));
-      ping([
-        ...scan.tcpIp.map((printer) => printer.ip),
-        ...scan.shared.flatMap((printer) => (printer.ip ? [printer.ip] : [])),
-      ]);
-      setSyncError(null);
-    } catch (error) {
-      setSyncError(errorMessage(error));
+      if (result.rttMs !== null) {
+        responded += 1;
+        rttTotal += result.rttMs;
+      }
+    } else {
+      offline += 1;
     }
-  }, [ping]);
+  }
+
+  return {
+    total: targets.length,
+    online,
+    offline,
+    pending,
+    degraded,
+    responded,
+    averagePing: responded > 0 ? rttTotal / responded : null,
+  };
+}
+
+type CatalogView = {
+  query: string;
+  statusFilter: StatusFilter;
+  categoryFilter: DeviceCategory | "all";
+  sortKey: SortKey;
+  pings: Record<string, DevicePingState>;
+};
+
+function filterCatalog(catalog: DeviceCatalogEntry[], view: CatalogView): DeviceCatalogEntry[] {
+  const term = view.query.trim().toLowerCase();
+
+  const filtered = catalog.filter((entry) => {
+    if (view.categoryFilter !== "all" && entry.category !== view.categoryFilter) {
+      return false;
+    }
+
+    if (view.statusFilter !== "all" && pingStatus(view.pings[entry.ip]) !== view.statusFilter) {
+      return false;
+    }
+
+    if (term.length === 0) {
+      return true;
+    }
+
+    const haystack = [
+      entry.ip,
+      entry.label,
+      entry.model ?? "",
+      entry.serial ?? "",
+      entry.location ?? "",
+      entry.note ?? "",
+      entry.previousIp ?? "",
+      deviceCategoryLabel(entry.category),
+    ]
+      .join(" ")
+      .toLowerCase();
+
+    return haystack.includes(term);
+  });
+
+  return [...filtered].sort((left, right) => {
+    if (view.sortKey === "name") {
+      return left.label.localeCompare(right.label);
+    }
+
+    if (view.sortKey === "status") {
+      const rank =
+        STATUS_RANK[pingStatus(view.pings[left.ip])] -
+        STATUS_RANK[pingStatus(view.pings[right.ip])];
+      return rank !== 0 ? rank : compareIp(left.ip, right.ip);
+    }
+
+    if (view.sortKey === "ping") {
+      const leftRtt = pingRtt(view.pings[left.ip]) ?? Number.POSITIVE_INFINITY;
+      const rightRtt = pingRtt(view.pings[right.ip]) ?? Number.POSITIVE_INFINITY;
+      return leftRtt !== rightRtt ? leftRtt - rightRtt : compareIp(left.ip, right.ip);
+    }
+
+    return compareIp(left.ip, right.ip);
+  });
+}
+
+function countStatuses(
+  catalog: DeviceCatalogEntry[],
+  pings: Record<string, DevicePingState>,
+): Record<PingStatus, number> {
+  const counts: Record<PingStatus, number> = { online: 0, offline: 0, checking: 0 };
+
+  for (const entry of catalog) {
+    counts[pingStatus(pings[entry.ip])] += 1;
+  }
+
+  return counts;
+}
+
+function countCategories(catalog: DeviceCatalogEntry[]): Record<DeviceCategory, number> {
+  const counts: Record<DeviceCategory, number> = {
+    printer: 0,
+    phone: 0,
+    camera: 0,
+    "access-point": 0,
+    other: 0,
+  };
+
+  for (const entry of catalog) {
+    counts[entry.category] += 1;
+  }
+
+  return counts;
+}
+
+function filterCount(statusFilter: StatusFilter, categoryFilter: DeviceCategory | "all"): number {
+  return (statusFilter !== "all" ? 1 : 0) + (categoryFilter !== "all" ? 1 : 0);
+}
+
+function filtersAreActive(count: number, sortKey: SortKey, query: string): boolean {
+  return count > 0 || sortKey !== "ip" || query.trim().length > 0;
+}
+
+function shouldShowFilterEmpty(catalogCount: number, visibleCount: number): boolean {
+  return catalogCount > 0 && visibleCount === 0;
+}
+
+function useCatalogBootstrap(
+  loaded: RefObject<boolean>,
+  syncPrinters: () => Promise<void>,
+  onCatalog: (entries: DeviceCatalogEntry[]) => void,
+  onStoreError: (message: string) => void,
+) {
+  const syncStarted = useRef(false);
 
   useEffect(() => {
     if (syncStarted.current) {
@@ -944,28 +1413,50 @@ export function DeviceCatalogSection() {
     }
 
     syncStarted.current = true;
+    let cancelled = false;
 
     void (async () => {
       try {
         if (preloadCache.deviceCatalog !== null) {
-          setCatalog(preloadCache.deviceCatalog);
+          if (!cancelled) {
+            onCatalog(preloadCache.deviceCatalog);
+          }
         } else {
           const stored = await invoke<DeviceCatalogEntry[]>("list_devices");
+          if (cancelled) {
+            return;
+          }
           preloadCache.setDeviceCatalog(stored);
-          setCatalog(stored);
+          onCatalog(stored);
         }
       } catch (error) {
         // Do not enable autosave or merge printers over a catalog that could
         // not be read; that would replace the stored entries with a partial one.
-        setStoreError(errorMessage(error));
+        if (!cancelled) {
+          onStoreError(errorMessage(error));
+        }
+        return;
+      }
+
+      if (cancelled) {
         return;
       }
 
       loaded.current = true;
       await syncPrinters();
     })();
-  }, [syncPrinters]);
 
+    return () => {
+      cancelled = true;
+    };
+  }, [loaded, onCatalog, onStoreError, syncPrinters]);
+}
+
+function useCatalogPersistence(
+  loaded: RefObject<boolean>,
+  catalog: DeviceCatalogEntry[],
+  onStoreError: (message: string | null) => void,
+) {
   useEffect(() => {
     if (!loaded.current) {
       return;
@@ -974,175 +1465,34 @@ export function DeviceCatalogSection() {
     preloadCache.setDeviceCatalog(catalog);
 
     void invoke("save_device_catalog", { devices: catalog })
-      .then(() => setStoreError(null))
+      .then(() => onStoreError(null))
       .catch((error: unknown) => {
-        setStoreError(errorMessage(error));
+        onStoreError(errorMessage(error));
       });
-  }, [catalog]);
+  }, [loaded, catalog, onStoreError]);
+}
 
-  const targets = useMemo(() => {
-    const all = [
-      ...catalog.map((entry) => entry.ip),
-      ...shared.flatMap((printer) => (printer.ip ? [printer.ip] : [])),
-    ];
-
-    return [...new Set(all)];
-  }, [catalog, shared]);
-
-  const stats = useMemo(() => {
-    let online = 0;
-    let offline = 0;
-    let pending = 0;
-    let degraded = 0;
-    let responded = 0;
-    let rttTotal = 0;
-
-    for (const ip of targets) {
-      const state = pings[ip];
-
-      if (!state) {
-        pending += 1;
-        continue;
-      }
-
-      if (state.state === "error") {
-        offline += 1;
-        continue;
-      }
-
-      const result = state.state === "done" ? state.result : state.last;
-
-      if (!result) {
-        pending += 1;
-        continue;
-      }
-
-      if (result.reachable) {
-        online += 1;
-
-        if (result.lossPct > 0) {
-          degraded += 1;
-        }
-
-        if (result.rttMs !== null) {
-          responded += 1;
-          rttTotal += result.rttMs;
-        }
-      } else {
-        offline += 1;
-      }
-    }
-
-    return {
-      total: targets.length,
-      online,
-      offline,
-      pending,
-      degraded,
-      responded,
-      averagePing: responded > 0 ? rttTotal / responded : null,
-    };
-  }, [targets, pings]);
-
-  const visibleCatalog = useMemo(() => {
-    const term = query.trim().toLowerCase();
-
-    const filtered = catalog.filter((entry) => {
-      if (categoryFilter !== "all" && entry.category !== categoryFilter) {
-        return false;
-      }
-
-      if (statusFilter !== "all" && pingStatus(pings[entry.ip]) !== statusFilter) {
-        return false;
-      }
-
-      if (term.length === 0) {
-        return true;
-      }
-
-      const haystack = [
-        entry.ip,
-        entry.label,
-        entry.model ?? "",
-        entry.serial ?? "",
-        entry.location ?? "",
-        entry.note ?? "",
-        entry.previousIp ?? "",
-        deviceCategoryLabel(entry.category),
-      ]
-        .join(" ")
-        .toLowerCase();
-
-      return haystack.includes(term);
-    });
-
-    return [...filtered].sort((left, right) => {
-      if (sortKey === "name") {
-        return left.label.localeCompare(right.label);
-      }
-
-      if (sortKey === "status") {
-        const rank =
-          STATUS_RANK[pingStatus(pings[left.ip])] - STATUS_RANK[pingStatus(pings[right.ip])];
-        return rank !== 0 ? rank : compareIp(left.ip, right.ip);
-      }
-
-      if (sortKey === "ping") {
-        const leftRtt = pingRtt(pings[left.ip]) ?? Number.POSITIVE_INFINITY;
-        const rightRtt = pingRtt(pings[right.ip]) ?? Number.POSITIVE_INFINITY;
-        return leftRtt !== rightRtt ? leftRtt - rightRtt : compareIp(left.ip, right.ip);
-      }
-
-      return compareIp(left.ip, right.ip);
-    });
-  }, [catalog, query, statusFilter, categoryFilter, sortKey, pings]);
-
-  const statusCounts = useMemo(() => {
-    const counts: Record<PingStatus, number> = { online: 0, offline: 0, checking: 0 };
-
-    for (const entry of catalog) {
-      counts[pingStatus(pings[entry.ip])] += 1;
-    }
-
-    return counts;
-  }, [catalog, pings]);
-
-  const categoryCounts = useMemo(() => {
-    const counts: Record<DeviceCategory, number> = {
-      printer: 0,
-      phone: 0,
-      camera: 0,
-      "access-point": 0,
-      other: 0,
-    };
-
-    for (const entry of catalog) {
-      counts[entry.category] += 1;
-    }
-
-    return counts;
-  }, [catalog]);
-
-  const activeFilterCount =
-    (statusFilter !== "all" ? 1 : 0) + (categoryFilter !== "all" ? 1 : 0);
-  const filtersActive =
-    activeFilterCount > 0 || sortKey !== "ip" || query.trim().length > 0;
-
+function useFilterDismissal(
+  open: boolean,
+  rootRef: RefObject<HTMLDivElement | null>,
+  buttonRef: RefObject<HTMLButtonElement | null>,
+  setOpen: (open: boolean) => void,
+) {
   useEffect(() => {
-    if (!filterOpen) {
+    if (!open) {
       return;
     }
 
     function handlePointerDown(event: MouseEvent) {
-      if (!filterRootRef.current?.contains(event.target as Node)) {
-        setFilterOpen(false);
+      if (!rootRef.current?.contains(event.target as Node)) {
+        setOpen(false);
       }
     }
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        setFilterOpen(false);
-        filterButtonRef.current?.focus();
+        setOpen(false);
+        buttonRef.current?.focus();
       }
     }
 
@@ -1153,8 +1503,10 @@ export function DeviceCatalogSection() {
       document.removeEventListener("mousedown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [filterOpen]);
+  }, [open, rootRef, buttonRef, setOpen]);
+}
 
+function usePingLoop(targets: string[], ping: (ips: string[]) => void) {
   useEffect(() => {
     if (targets.length === 0) {
       return;
@@ -1172,6 +1524,70 @@ export function DeviceCatalogSection() {
 
     return () => window.clearInterval(timer);
   }, [targets, ping]);
+}
+
+export function DeviceCatalogSection() {
+  const [catalog, setCatalog] = useState<DeviceCatalogEntry[]>(initialCatalog);
+  const [system, setSystem] = useState<Record<string, SystemPrinter>>(() =>
+    systemByIp(preloadCache.printerScan),
+  );
+  const [shared, setShared] = useState<SharedPrinter[]>(
+    () => preloadCache.printerScan?.shared ?? [],
+  );
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [storeError, setStoreError] = useState<string | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerClosing, setDrawerClosing] = useState(false);
+  const [editing, setEditing] = useState<DeviceCatalogEntry | null>(null);
+  const [shareDevice, setShareDevice] = useState<DeviceCatalogEntry | null>(null);
+  const [shareClosing, setShareClosing] = useState(false);
+  const closeTimer = useRef<number | null>(null);
+  const shareCloseTimer = useRef<number | null>(null);
+  const loaded = useRef(preloadCache.deviceCatalog !== null);
+  const { pings, history, ping, clear } = useDevicePings();
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [categoryFilter, setCategoryFilter] = useState<DeviceCategory | "all">("all");
+  const [sortKey, setSortKey] = useState<SortKey>("ip");
+  const [filterOpen, setFilterOpen] = useState(false);
+  const filterRootRef = useRef<HTMLDivElement>(null);
+  const filterButtonRef = useRef<HTMLButtonElement>(null);
+
+  const syncPrinters = useCallback(async () => {
+    try {
+      const scan = await invoke<PrinterScan>("list_printers");
+
+      setSystem(systemByIp(scan));
+      setShared(scan.shared);
+      preloadCache.setPrinterScan(scan);
+      setCatalog((current) => addMissingDeviceEntries(current, scan.tcpIp.map(printerEntry)));
+      ping([
+        ...scan.tcpIp.map((printer) => printer.ip),
+        ...scan.shared.flatMap((printer) => (printer.ip ? [printer.ip] : [])),
+      ]);
+      setSyncError(null);
+    } catch (error) {
+      setSyncError(errorMessage(error));
+    }
+  }, [ping]);
+
+  useCatalogBootstrap(loaded, syncPrinters, setCatalog, setStoreError);
+  useCatalogPersistence(loaded, catalog, setStoreError);
+
+  const targets = useMemo(() => collectTargets(catalog, shared), [catalog, shared]);
+  const stats = useMemo(() => catalogStats(targets, pings), [targets, pings]);
+  const visibleCatalog = useMemo(
+    () => filterCatalog(catalog, { query, statusFilter, categoryFilter, sortKey, pings }),
+    [catalog, query, statusFilter, categoryFilter, sortKey, pings],
+  );
+  const statusCounts = useMemo(() => countStatuses(catalog, pings), [catalog, pings]);
+  const categoryCounts = useMemo(() => countCategories(catalog), [catalog]);
+
+  const activeFilterCount = filterCount(statusFilter, categoryFilter);
+  const filtersActive = filtersAreActive(activeFilterCount, sortKey, query);
+
+  useFilterDismissal(filterOpen, filterRootRef, filterButtonRef, setFilterOpen);
+  usePingLoop(targets, ping);
 
   const openDrawer = useCallback((entry: DeviceCatalogEntry | null) => {
     if (closeTimer.current !== null) {
@@ -1266,121 +1682,56 @@ export function DeviceCatalogSection() {
         averagePing={stats.averagePing}
       />
 
-      {syncError ? (
-        <p className="text-[10px] leading-4 text-critical">Printer sync: {syncError}</p>
-      ) : null}
+      <ErrorNotices syncError={syncError} storeError={storeError} />
 
-      {storeError ? (
-        <p className="text-[10px] leading-4 text-critical">Catalog store: {storeError}</p>
-      ) : null}
+      <CatalogToolbar
+        query={query}
+        onQueryChange={setQuery}
+        filterOpen={filterOpen}
+        onToggleFilters={() => setFilterOpen((current) => !current)}
+        activeFilterCount={activeFilterCount}
+        filterRootRef={filterRootRef}
+        filterButtonRef={filterButtonRef}
+        catalogTotal={catalog.length}
+        visibleTotal={visibleCatalog.length}
+        statusFilter={statusFilter}
+        onStatus={setStatusFilter}
+        statusCounts={statusCounts}
+        categoryFilter={categoryFilter}
+        onCategory={setCategoryFilter}
+        categoryCounts={categoryCounts}
+        sortKey={sortKey}
+        onSort={setSortKey}
+        filtersActive={filtersActive}
+        onResetFilters={resetFilters}
+      />
 
-      <Panel className="bg-transparent shadow-none">
-        <div className="flex flex-wrap items-center gap-2 p-3">
-          <div className="relative min-w-[12rem] flex-1">
-            <MagnifyingGlassIcon
-              size={13}
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground"
-            />
-            <input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search IP, name, model, or serial"
-              aria-label="Search devices"
-              className={cn(CONTROL_CLASS, "pl-9")}
-            />
-          </div>
+      <FilterEmptyNotice show={shouldShowFilterEmpty(catalog.length, visibleCatalog.length)} />
 
-          <div className="relative" ref={filterRootRef}>
-            <Button
-              ref={filterButtonRef}
-              variant="quiet"
-              aria-expanded={filterOpen}
-              aria-controls="connection-filters"
-              onClick={() => setFilterOpen((current) => !current)}
-            >
-              <SlidersHorizontalIcon size={13} aria-hidden="true" />
-              Filter
-              <FilterCount count={activeFilterCount} />
-            </Button>
+      <DeviceGrid
+        entries={visibleCatalog}
+        system={system}
+        pings={pings}
+        history={history}
+        onEdit={openDrawer}
+        onDelete={removeEntry}
+        onShare={openShare}
+        onAdd={handleAdd}
+      />
 
-            {filterOpen ? (
-              <ConnectionFilterPanel
-                total={catalog.length}
-                visible={visibleCatalog.length}
-                statusFilter={statusFilter}
-                onStatus={setStatusFilter}
-                statusCounts={statusCounts}
-                categoryFilter={categoryFilter}
-                onCategory={setCategoryFilter}
-                categoryCounts={categoryCounts}
-                sortKey={sortKey}
-                onSort={setSortKey}
-                active={filtersActive}
-                onReset={resetFilters}
-              />
-            ) : null}
-          </div>
-        </div>
-      </Panel>
+      <SharedPrinterList printers={shared} pings={pings} history={history} />
 
-      {catalog.length > 0 && visibleCatalog.length === 0 ? (
-        <p className="text-[11px] text-muted-foreground">
-          No devices match the current search or filters.
-        </p>
-      ) : null}
-
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
-        {visibleCatalog.map((entry) => (
-          <DeviceCard
-            key={entry.ip}
-            entry={entry}
-            network={system[entry.ip]}
-            pingState={pings[entry.ip]}
-            history={history[entry.ip] ?? EMPTY_HISTORY}
-            onEdit={openDrawer}
-            onDelete={removeEntry}
-            onShare={openShare}
-          />
-        ))}
-        <AddDeviceCard onClick={handleAdd} />
-      </div>
-
-      {shared.length > 0 ? (
-        <div className="flex flex-col gap-2">
-          <p className="text-[11px] font-medium text-muted-foreground">Shared printers</p>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
-            {shared.map((printer) => (
-              <SharedPrinterCard
-                key={`${printer.server}\\${printer.name}`}
-                printer={printer}
-                pingState={printer.ip ? pings[printer.ip] : undefined}
-                history={printer.ip ? (history[printer.ip] ?? EMPTY_HISTORY) : EMPTY_HISTORY}
-              />
-            ))}
-          </div>
-        </div>
-      ) : null}
-
-      {drawerOpen ? (
-        <AddDeviceDrawer
-          closing={drawerClosing}
-          onClose={closeDrawer}
-          existing={catalog}
-          entry={editing}
-          onSubmit={saveEntries}
-        />
-      ) : null}
-
-      {shareDevice ? (
-        <FileTransferDrawer
-          key={shareDevice.ip}
-          device={shareDevice}
-          closing={shareClosing}
-          onClose={closeShare}
-        />
-      ) : null}
+      <CatalogDrawers
+        catalog={catalog}
+        drawerOpen={drawerOpen}
+        drawerClosing={drawerClosing}
+        editing={editing}
+        onCloseDrawer={closeDrawer}
+        onSubmitEntries={saveEntries}
+        shareDevice={shareDevice}
+        shareClosing={shareClosing}
+        onCloseShare={closeShare}
+      />
     </section>
   );
 }

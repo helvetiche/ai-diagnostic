@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { apiKeysHydrated, cachedApiKey, queueApiKey } from "@/lib/aiKeys";
+
 export type AiProviderId = "openrouter" | "opencode" | "opencode-go";
 
 export type AiModel = {
@@ -33,8 +35,12 @@ export type AiConfig = {
   providers: Record<AiProviderId, AiProviderSettings>;
   temperature: number;
   maxTokens: number | "auto";
+  /** True once the old 1024 default has been reviewed on this install. */
+  maxTokensMigrated: boolean;
   /** Skip the confirmation card for validated agent action proposals. */
   autoApprove: boolean;
+  /** Allow generated commands to change the Windows registry. */
+  allowRegistry: boolean;
 };
 
 export type AiProvider = {
@@ -53,7 +59,6 @@ export type AiProvider = {
 
 const STORAGE_KEY = "wit-rcs.ai.config.v1";
 const LEGACY_STORAGE_KEY = "wit-rcs.openrouter.config.v1";
-const MAX_TOKENS_MIGRATION_KEY = "wit-rcs.ai.maxTokens.v2";
 const CHANGE_EVENT = "wit-rcs:ai-config";
 
 export const AI_PROVIDER_ORDER: AiProviderId[] = ["openrouter", "opencode", "opencode-go"];
@@ -189,7 +194,9 @@ const DEFAULT_CONFIG: AiConfig = {
   },
   temperature: 0.2,
   maxTokens: "auto",
+  maxTokensMigrated: false,
   autoApprove: false,
+  allowRegistry: false,
 };
 
 export const MIN_MAX_TOKENS = 512;
@@ -463,11 +470,13 @@ function normalizeProviderSettings(
         .map(parseStoredModel)
         .filter((model): model is AiModel => model !== null)
         .map((model) => {
-          if (model.maxOutputTokens != null) {
+          if (model.maxOutputTokens !== null && model.maxOutputTokens !== undefined) {
             return model;
           }
           const fallbackCap = fallback.models.find((item) => item.id === model.id)?.maxOutputTokens;
-          return fallbackCap != null ? { ...model, maxOutputTokens: fallbackCap } : model;
+          return fallbackCap !== null && fallbackCap !== undefined
+            ? { ...model, maxOutputTokens: fallbackCap }
+            : model;
         })
     : fallback.models;
 
@@ -495,7 +504,9 @@ function normalizeConfig(value: unknown): AiConfig {
     providers?: Record<string, unknown>;
     temperature?: unknown;
     maxTokens?: unknown;
+    maxTokensMigrated?: unknown;
     autoApprove?: unknown;
+    allowRegistry?: unknown;
   };
 
   const providers = Object.fromEntries(
@@ -524,6 +535,8 @@ function normalizeConfig(value: unknown): AiConfig {
           ? Math.round(clamp(parsed.maxTokens, MIN_MAX_TOKENS, MAX_MAX_TOKENS))
           : DEFAULT_CONFIG.maxTokens,
     autoApprove: parsed.autoApprove === true,
+    allowRegistry: parsed.allowRegistry === true,
+    maxTokensMigrated: parsed.maxTokensMigrated === true,
   };
 }
 
@@ -561,23 +574,98 @@ function migrateLegacyConfig(): AiConfig | null {
   }
 }
 
+type PersistedAiConfig = Omit<AiConfig, "providers"> & {
+  providers: Record<AiProviderId, Omit<AiProviderSettings, "apiKey">>;
+};
+
+/**
+ * Web storage must not hold API keys. The persisted copy omits key fields
+ * entirely; the real values live in Windows Credential Manager.
+ */
+function withoutKeys(config: AiConfig): PersistedAiConfig {
+  return {
+    ...config,
+    providers: Object.fromEntries(
+      AI_PROVIDER_ORDER.map((id) => {
+        const provider = config.providers[id];
+        return [id, { baseUrl: provider.baseUrl, model: provider.model, models: provider.models }];
+      }),
+    ) as Record<AiProviderId, Omit<AiProviderSettings, "apiKey">>,
+  };
+}
+
+function withCachedKeys(config: AiConfig): AiConfig {
+  return {
+    ...config,
+    providers: Object.fromEntries(
+      AI_PROVIDER_ORDER.map((id) => [
+        id,
+        { ...config.providers[id], apiKey: cachedApiKey(id) },
+      ]),
+    ) as Record<AiProviderId, AiProviderSettings>,
+  };
+}
+
+/** Moves keys from an older localStorage snapshot into Credential Manager. */
+function adoptStoredKeys(config: AiConfig): AiConfig {
+  if (!apiKeysHydrated()) {
+    return config;
+  }
+
+  return {
+    ...config,
+    providers: Object.fromEntries(
+      AI_PROVIDER_ORDER.map((id) => {
+        const stored = config.providers[id].apiKey;
+        const cached = cachedApiKey(id);
+
+        if (!cached && stored) {
+          queueApiKey(id, stored);
+          return [id, { ...config.providers[id], apiKey: stored }];
+        }
+
+        return [id, { ...config.providers[id], apiKey: cached }];
+      }),
+    ) as Record<AiProviderId, AiProviderSettings>,
+  };
+}
+
+function persistConfig(config: AiConfig): void {
+  if (!apiKeysHydrated()) {
+    // Without the credential bridge, keep the existing snapshot rather than
+    // writing a keyless copy that would discard the saved keys.
+    return;
+  }
+
+  for (const id of AI_PROVIDER_ORDER) {
+    const key = config.providers[id].apiKey;
+    if (key !== cachedApiKey(id)) {
+      queueApiKey(id, key);
+    }
+  }
+
+  try {
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ ...withoutKeys(config), maxTokensMigrated: true }),
+    );
+  } catch {
+    // Storage can be unavailable (private mode, full quota); keep in-memory state.
+  }
+}
+
 /**
  * 1024 was the old default. Reasoning models can spend that many tokens before
  * writing an answer, so an untouched saved config gets more room once.
  */
 function migrateMaxTokens(config: AiConfig): AiConfig {
-  if (config.maxTokens !== 1024) {
+  if (config.maxTokensMigrated || config.maxTokens !== 1024) {
     return config;
   }
 
   try {
-    if (window.localStorage.getItem(MAX_TOKENS_MIGRATION_KEY) === "1") {
-      return config;
-    }
-
-    const next = { ...config, maxTokens: DEFAULT_CONFIG.maxTokens };
-    window.localStorage.setItem(MAX_TOKENS_MIGRATION_KEY, "1");
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    const next = { ...config, maxTokens: DEFAULT_CONFIG.maxTokens, maxTokensMigrated: true };
+    persistConfig(next);
     return next;
   } catch {
     return config;
@@ -588,7 +676,20 @@ export function loadConfig(): AiConfig {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      return migrateMaxTokens(normalizeConfig(JSON.parse(raw)));
+      const loaded = adoptStoredKeys(normalizeConfig(JSON.parse(raw)));
+      const migrated = migrateMaxTokens(loaded);
+      // Rewrite immediately so a legacy key does not stay in web storage.
+      if (migrated === loaded) {
+        persistConfig(loaded);
+      }
+      if (apiKeysHydrated()) {
+        try {
+          window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+        } catch {
+          // Storage can be unavailable.
+        }
+      }
+      return migrated;
     }
   } catch {
     // Fall through to the legacy key or defaults.
@@ -596,29 +697,32 @@ export function loadConfig(): AiConfig {
 
   const migrated = migrateLegacyConfig();
   if (migrated) {
-    const next = migrateMaxTokens(migrated);
-    saveConfig(next);
+    const adopted = adoptStoredKeys(migrated);
+    const next = migrateMaxTokens(adopted);
+    if (next === adopted) {
+      persistConfig(adopted);
+    }
+    if (apiKeysHydrated()) {
+      try {
+        // The legacy snapshot carries a raw key; it must not stay in web storage.
+        window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+      } catch {
+        // Storage can be unavailable.
+      }
+    }
     return next;
   }
 
-  try {
-    window.localStorage.setItem(MAX_TOKENS_MIGRATION_KEY, "1");
-  } catch {
-    // Storage can be unavailable (private mode, full quota).
-  }
-
-  return DEFAULT_CONFIG;
+  return withCachedKeys(DEFAULT_CONFIG);
 }
 
 export function saveConfig(config: AiConfig): void {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
-    // Any save means this install has seen the new output default. A user can
-    // set 1024 on purpose without the migration bumping it again.
-    window.localStorage.setItem(MAX_TOKENS_MIGRATION_KEY, "1");
-  } catch {
-    // Storage can be unavailable (private mode, full quota); keep in-memory state.
-  }
+  persistConfig(config);
+  window.dispatchEvent(new Event(CHANGE_EVENT));
+}
+
+/** Re-reads keys after Credential Manager hydration finishes. */
+export function refreshAiConfig(): void {
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
