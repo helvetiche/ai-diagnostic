@@ -1,3 +1,4 @@
+use std::os::windows::process::CommandExt;
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -303,6 +304,7 @@ pub(crate) fn run_powershell(script: &str) -> Result<String, String> {
 pub(crate) fn run_powershell_with_env(script: &str, env: &[(&str, &str)]) -> Result<String, String> {
     let mut command = Command::new("powershell");
     command.args(["-NoProfile", "-NonInteractive", "-Command", script]);
+    command.creation_flags(crate::shell::CREATE_NO_WINDOW);
 
     for (key, value) in env {
         command.env(key, value);

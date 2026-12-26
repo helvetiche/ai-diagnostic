@@ -1,6 +1,13 @@
-﻿import { useMemo } from "react";
-import { CpuIcon, GraphicsCardIcon, MemoryIcon, PlugsConnectedIcon } from "@phosphor-icons/react";
+﻿import { useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  CpuIcon,
+  GraphicsCardIcon,
+  MemoryIcon,
+  PaperPlaneTiltIcon,
+  PlugsConnectedIcon,
+} from "@phosphor-icons/react";
 
+import BorderGlow from "@/components/BorderGlow";
 import { Screen } from "@/components/layout/Screen";
 import { Meter, type MeterTone } from "@/components/primitives/Meter";
 import { Skeleton } from "@/components/primitives/Skeleton";
@@ -234,7 +241,100 @@ function OverviewSkeleton() {
   );
 }
 
-export function ResourceGraph() {
+const ASK_AI_SUGGESTIONS = [
+  "What is my battery health?",
+  "What are the specs of this PC?",
+  "Is anything suspicious in my services?",
+  "Review my recent logs",
+] as const;
+
+function AskAiSearch({
+  onAskAi,
+  busy,
+}: {
+  onAskAi: (question?: string) => void;
+  busy: boolean;
+}) {
+  const [question, setQuestion] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) {
+      return;
+    }
+    const text = question.trim();
+    onAskAi(text || undefined);
+    setQuestion("");
+  }
+
+  return (
+    <form onSubmit={submit} className="flex w-full flex-col gap-2">
+      <h2 className="text-[13px] leading-5 font-medium text-foreground">
+        Tell me what to do
+      </h2>
+      <div className="focus-within:ring-2 focus-within:ring-ring">
+        <BorderGlow
+          backgroundColor="#120F17"
+          borderRadius={0}
+          glowRadius={16}
+          glowIntensity={0.8}
+          className="min-w-0"
+        >
+          <div className="ai-control flex h-10 min-w-0 items-center gap-2 px-3">
+            <span
+              className="ai-sparkle shrink-0 [--ai-sparkle-size:14px]"
+              aria-hidden="true"
+            />
+            <input
+              ref={inputRef}
+              type="text"
+              value={question}
+              onChange={(event) => setQuestion(event.target.value)}
+              placeholder="Ask AI..."
+              aria-label="Ask AI"
+              aria-controls="ask-ai-panel"
+              disabled={busy}
+              className="min-w-0 flex-1 bg-transparent py-2 font-mono text-[11px] text-white/90 placeholder:text-white/50 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+            />
+            <button
+              type="submit"
+              disabled={busy}
+              aria-label={question.trim() ? "Send question to Ask AI" : "Open Ask AI"}
+              className="flex size-10 shrink-0 items-center justify-center text-white/60 transition-colors duration-[120ms] ease-soft hover:text-white focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:pointer-events-none disabled:opacity-35"
+            >
+              <PaperPlaneTiltIcon size={13} weight="fill" aria-hidden="true" />
+            </button>
+          </div>
+        </BorderGlow>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {ASK_AI_SUGGESTIONS.map((suggestion) => (
+          <button
+            key={suggestion}
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setQuestion(suggestion);
+              inputRef.current?.focus();
+            }}
+            className="border border-border bg-surface/50 px-2.5 py-1 font-mono text-[10px] leading-4 text-muted-foreground transition-colors duration-[120ms] ease-soft hover:border-primary/40 hover:bg-primary/10 hover:text-foreground disabled:pointer-events-none disabled:opacity-45"
+          >
+            {suggestion}
+          </button>
+        ))}
+      </div>
+    </form>
+  );
+}
+
+export function ResourceGraph({
+  onAskAi,
+  askAiBusy,
+}: {
+  onAskAi: (question?: string) => void;
+  askAiBusy: boolean;
+}) {
   const { samples, status, error, retry } = useResourceStream();
   const { samples: thermalSamples } = useThermalStream();
   const latest = samples.at(-1) ?? null;
@@ -356,6 +456,8 @@ export function ResourceGraph() {
   return (
     <Screen>
       <Vitals latest={latest} thermal={thermalLatest} />
+
+      <AskAiSearch onAskAi={onAskAi} busy={askAiBusy} />
 
       <div className="grid gap-4 md:grid-cols-2">
         <ResourceChart

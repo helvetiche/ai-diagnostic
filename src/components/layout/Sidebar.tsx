@@ -1,13 +1,26 @@
-import { useState } from "react";
-import { CaretDownIcon, PulseIcon } from "@phosphor-icons/react";
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { getVersion } from "@tauri-apps/api/app";
+import {
+  AppWindowIcon,
+  CaretDownIcon,
+  ClockIcon,
+  LaptopIcon,
+  WindowsLogoIcon,
+} from "@phosphor-icons/react";
+import useSWR from "swr";
 
 import { Meter } from "@/components/primitives/Meter";
 import { useShellStats } from "@/hooks/useShellStats";
-import { formatBytes, formatPercent } from "@/lib/format";
+import { formatBytes, formatPercent, formatUptime } from "@/lib/format";
 import { loadTone, loadToneClass } from "@/lib/loadLevel";
 import { setPendingLogSection } from "@/lib/logSection";
 import { NAV_ITEMS, type NavChild, type ScreenId } from "@/lib/navigation";
+import { preloadCache } from "@/lib/preloadCache";
+import { SNAPSHOT_SWR_OPTIONS } from "@/lib/swr";
 import { cn } from "@/lib/utils";
+import type { LogsSnapshot } from "@/types/logs";
+import type { ResourceSample } from "@/types/resources";
 
 const toKb = (value: number) => `${(Math.max(value, 0) / 1024).toFixed(2)}kb`;
 
@@ -54,9 +67,7 @@ function NetMetric({ download, upload }: { download: number; upload: number }) {
   );
 }
 
-function ShellStats() {
-  const { resource } = useShellStats();
-
+function ShellStats({ resource }: { resource: ResourceSample | null }) {
   if (!resource) {
     return (
       <div
@@ -95,17 +106,102 @@ function ShellStats() {
   );
 }
 
+function PcIdentity({ resource }: { resource: ResourceSample | null }) {
+  const [appVersion, setAppVersion] = useState("0.1.0");
+  const { data: logsSnapshot } = useSWR<LogsSnapshot>(
+    "logs_snapshot",
+    () => invoke<LogsSnapshot>("logs_snapshot"),
+    {
+      ...SNAPSHOT_SWR_OPTIONS,
+      fallbackData: preloadCache.logsSnapshot ?? undefined,
+    },
+  );
+  const machine = logsSnapshot?.machine ?? preloadCache.logsSnapshot?.machine ?? null;
+  const osCaption = logsSnapshot?.os?.caption ?? preloadCache.logsSnapshot?.os?.caption ?? null;
+
+  useEffect(() => {
+    let cancelled = false;
+    void getVersion()
+      .then((version) => {
+        if (!cancelled && version) {
+          setAppVersion(version);
+        }
+      })
+      .catch(() => {
+        // Browser preview has no Tauri app API; keep the fallback version.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const manufacturer = machine?.manufacturer?.trim() ?? "";
+  const rawModel = machine?.model?.trim() ?? "";
+  const model = rawModel && rawModel.toLowerCase() !== "system product name" ? rawModel : "";
+  const modelLabel = model
+    ? manufacturer && !model.toLowerCase().startsWith(manufacturer.toLowerCase())
+      ? `${manufacturer} ${model}`
+      : model
+    : (manufacturer || "Unknown model");
+  const osLabel = osCaption ? osCaption.replace(/^Microsoft\s+/i, "") : "Windows";
+  const uptimeSeconds = resource?.uptime ?? null;
+  const uptimeLabel = uptimeSeconds !== null ? formatUptime(uptimeSeconds) : "—";
+  const uptimeLimit = 7 * 86_400;
+  const uptimeOverLimit = uptimeSeconds !== null && uptimeSeconds >= uptimeLimit;
+
+  return (
+    <footer className="shrink-0 border-t border-border px-3 py-3">
+      <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex min-w-0 items-center gap-2" title={modelLabel}>
+          <LaptopIcon size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="min-w-0 truncate font-mono text-[10px] font-medium text-foreground">
+            {modelLabel}
+          </span>
+        </div>
+        <div className="flex items-center justify-between gap-3 font-mono text-[9px] text-muted-foreground">
+          <span className="flex min-w-0 items-center gap-1.5" title={osLabel}>
+            <WindowsLogoIcon size={11} className="shrink-0" aria-hidden="true" />
+            <span className="truncate">{osLabel}</span>
+          </span>
+          <span
+            className="flex shrink-0 items-center gap-1.5"
+            title={uptimeOverLimit ? "Uptime exceeded 7 days. Restart recommended." : "Uptime under 7 days"}
+          >
+            <ClockIcon size={11} className="shrink-0" aria-hidden="true" />
+            <span className="tabular-nums">{uptimeLabel}</span>
+          </span>
+        </div>
+        <div title={uptimeOverLimit ? "Uptime exceeded 7 days. Restart recommended." : "Uptime under 7 days"}>
+          <Meter
+            label="Uptime (7 day limit)"
+            value={uptimeSeconds}
+            max={uptimeLimit}
+            segments={7}
+            tone={uptimeOverLimit ? "warning" : "success"}
+          />
+        </div>
+        <div className="flex items-center justify-between gap-3 font-mono text-[9px] text-muted-foreground">
+          <span className="flex min-w-0 items-center gap-1.5" title="WIT-RCS">
+            <AppWindowIcon size={11} className="shrink-0" aria-hidden="true" />
+            <span className="truncate">WIT-RCS</span>
+          </span>
+          <span className="shrink-0 tabular-nums" title={`Version ${appVersion}`}>
+            v{appVersion}
+          </span>
+        </div>
+      </div>
+    </footer>
+  );
+}
+
 export function Sidebar({
   active,
   onSelect,
-  onAskAi,
-  askAiOpen,
 }: {
   active: ScreenId;
   onSelect: (screen: ScreenId) => void;
-  onAskAi: () => void;
-  askAiOpen: boolean;
 }) {
+  const { resource } = useShellStats();
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(
       NAV_ITEMS.filter((item) => item.children?.length).map((item) => [item.id, true] as const),
@@ -133,36 +229,8 @@ export function Sidebar({
 
   return (
     <aside className="glass-rail flex h-full w-[var(--sidebar-width)] shrink-0 flex-col">
-      <div className="flex h-[68px] shrink-0 items-center gap-2.5 border-b border-border px-4">
-        <span className="flex size-8 shrink-0 items-center justify-center border border-border bg-surface-muted text-foreground">
-          <PulseIcon size={18} weight="bold" aria-hidden="true" />
-        </span>
-        <div className="min-w-0">
-          <p className="font-mono text-[11px] font-semibold tracking-[0.12em] uppercase">
-            WIT-RCS
-          </p>
-          <p className="truncate font-mono text-[9px] leading-4 tracking-[0.08em] uppercase text-muted-foreground">
-            Internal troubleshooter
-          </p>
-        </div>
-      </div>
-
       <div className="shrink-0 px-3 pt-3 pb-2">
-        <button
-          type="button"
-          title="Ask AI"
-          aria-label="Ask AI"
-          aria-expanded={askAiOpen}
-          aria-controls="ask-ai-panel"
-          onClick={onAskAi}
-          className={cn(
-            "ai-control flex h-10 w-full items-center justify-center gap-2 border border-border font-mono text-[10px] font-semibold tracking-[0.08em] uppercase whitespace-nowrap transition-colors duration-[120ms] ease-soft",
-            askAiOpen ? "bg-primary/15" : "bg-primary/10 hover:bg-primary/15",
-          )}
-        >
-          <span className="ai-sparkle" aria-hidden="true" />
-          <span className="ai-label">Ask AI</span>
-        </button>
+        <ShellStats resource={resource} />
       </div>
 
       <nav aria-label="Primary" className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
@@ -277,11 +345,7 @@ export function Sidebar({
         </ul>
       </nav>
 
-      <footer className="shrink-0 border-t border-border p-3">
-        <div className="px-1">
-          <ShellStats />
-        </div>
-      </footer>
+      <PcIdentity resource={resource} />
     </aside>
   );
 }

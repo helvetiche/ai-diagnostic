@@ -16,7 +16,7 @@ const DEFAULT_TIMEOUT_SECONDS: u64 = 30;
 const MAX_OUTPUT_BYTES: usize = 64 * 1024;
 const PIPE_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
 /// Keeps console windows from flashing for the GUI app and its helpers.
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -1,3 +1,4 @@
+use std::os::windows::process::CommandExt;
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,7 @@ pub struct PowerPlan {
 fn run_powercfg(args: &[&str]) -> Result<String, String> {
     let output = Command::new("powercfg")
         .args(args)
+        .creation_flags(crate::shell::CREATE_NO_WINDOW)
         .output()
         .map_err(|error| format!("Windows could not run powercfg: {error}"))?;
 
@@ -301,6 +303,7 @@ pub async fn set_fast_startup(enabled: bool) -> Result<(), String> {
 fn run_powershell(script: &str) -> Result<String, String> {
     let output = Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .creation_flags(crate::shell::CREATE_NO_WINDOW)
         .output()
         .map_err(|error| format!("Windows could not run PowerShell: {error}"))?;
 

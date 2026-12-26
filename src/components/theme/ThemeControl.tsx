@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { CheckIcon, MoonIcon, SunIcon } from "@phosphor-icons/react";
+import { CheckIcon, MoonIcon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/primitives/Button";
 import { useTheme } from "@/theme/ThemeProvider";
-import { ACCENTS, THEME_MODES } from "@/theme/theme";
+import { ACCENTS } from "@/theme/theme";
 import { cn } from "@/lib/utils";
 
 export function ThemeControl({ placement = "down" }: { placement?: "down" | "up" }) {
-  const { mode, accent, dark, setMode, setAccent } = useTheme();
+  const { accent, setAccent } = useTheme();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDialogElement>(null);
@@ -63,19 +63,15 @@ export function ThemeControl({ placement = "down" }: { placement?: "down" | "up"
         size="icon"
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={dark ? "Appearance, dark theme" : "Appearance, light theme"}
+        aria-label="Theme"
         onClick={() => setOpen((current) => !current)}
       >
-        {dark ? (
-          <MoonIcon size={18} aria-hidden="true" />
-        ) : (
-          <SunIcon size={18} aria-hidden="true" />
-        )}
+        <MoonIcon size={18} aria-hidden="true" />
       </Button>
 
       <dialog
         ref={panelRef}
-        aria-label="Appearance"
+        aria-label="Theme"
         tabIndex={-1}
         onCancel={(event) => {
           // Let the effect sync `open` so focus returns to the trigger.
@@ -84,35 +80,11 @@ export function ThemeControl({ placement = "down" }: { placement?: "down" | "up"
           triggerRef.current?.focus();
         }}
         className={cn(
-          "pop-enter glass absolute z-50 m-0 w-[264px] max-w-none rounded-panel p-3 outline-none",
+          "pop-enter glass absolute z-50 m-0 max-h-[min(70vh,420px)] w-[264px] max-w-none overflow-y-auto rounded-panel p-3 outline-none",
           placement === "up" ? "right-0 bottom-full mb-2" : "top-full right-0 mt-2",
         )}
       >
-        <p className="px-1 text-[11px] font-medium text-muted-foreground">Appearance</p>
-        <div
-          className="mt-2 grid grid-cols-3 gap-1 rounded-control bg-surface-muted/70 p-1"
-          role="group"
-          aria-label="Appearance mode"
-        >
-          {THEME_MODES.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              aria-pressed={mode === item.id}
-              onClick={() => setMode(item.id)}
-              className={cn(
-                "h-8 rounded-mark text-[12px] font-medium transition-[background-color,color,box-shadow] duration-[140ms] ease-soft",
-                mode === item.id
-                  ? "bg-surface text-foreground shadow-card"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-
-        <p className="mt-4 px-1 text-[11px] font-medium text-muted-foreground">Accent</p>
+        <p className="px-1 text-[11px] font-medium text-muted-foreground">Accent</p>
         <div className="mt-2 grid grid-cols-2 gap-1" role="group" aria-label="Accent color">
           {ACCENTS.map((item) => (
             <button
@@ -129,8 +101,8 @@ export function ThemeControl({ placement = "down" }: { placement?: "down" | "up"
             >
               <span
                 aria-hidden="true"
-                className="size-4 shrink-0 rounded-full border border-black/5 dark:border-white/10"
-                style={{ backgroundColor: dark ? item.swatch.dark : item.swatch.light }}
+                className="size-4 shrink-0 rounded-full border border-white/10"
+                style={{ backgroundColor: item.swatch.dark }}
               />
               <span className="flex-1">{item.label}</span>
               {accent === item.id ? (

@@ -72,7 +72,7 @@
 }
 
 :root {
-  --sidebar-width: 228px;
+  --sidebar-width: 264px;
 
   --radius: 0rem;
   --radius-panel-value: 0px;
@@ -228,6 +228,166 @@
   --info-soft: #f0eaf2;
 }
 
+:root[data-accent="teal"] {
+  --primary: #1f6b6b;
+  --primary-foreground: #f3fbfa;
+  --accent: #e2f0ef;
+  --accent-foreground: #12302f;
+  --ring: #1f6b6b;
+  --info: #2f6262;
+  --info-soft: #e3efef;
+}
+
+:root[data-accent="indigo"] {
+  --primary: #47539c;
+  --primary-foreground: #f6f7fd;
+  --accent: #e8eaf7;
+  --accent-foreground: #1c2046;
+  --ring: #47539c;
+  --info: #4b5a8e;
+  --info-soft: #e9ecf5;
+}
+
+:root[data-accent="violet"] {
+  --primary: #6c4c9b;
+  --primary-foreground: #faf7fd;
+  --accent: #efe9f7;
+  --accent-foreground: #2a1c42;
+  --ring: #6c4c9b;
+  --info: #665486;
+  --info-soft: #eeeaf4;
+}
+
+:root[data-accent="berry"] {
+  --primary: #8a3f6f;
+  --primary-foreground: #fdf5fa;
+  --accent: #f5e7f0;
+  --accent-foreground: #3a1730;
+  --ring: #8a3f6f;
+  --info: #7b4d68;
+  --info-soft: #f3e9ef;
+}
+
+:root[data-accent="rose"] {
+  --primary: #96465c;
+  --primary-foreground: #fdf5f7;
+  --accent: #f7e8ec;
+  --accent-foreground: #3d1822;
+  --ring: #96465c;
+  --info: #7f4f5b;
+  --info-soft: #f4e9eb;
+}
+
+:root[data-accent="amber"] {
+  --primary: #8a5a0f;
+  --primary-foreground: #fdf9f0;
+  --accent: #f6eddc;
+  --accent-foreground: #382408;
+  --ring: #8a5a0f;
+  --info: #775a2e;
+  --info-soft: #f4eee2;
+}
+
+:root[data-accent="moss"] {
+  --primary: #55611f;
+  --primary-foreground: #fafbf3;
+  --accent: #edf0df;
+  --accent-foreground: #23290b;
+  --ring: #55611f;
+  --info: #5c6335;
+  --info-soft: #eef0e4;
+}
+
+:root[data-accent="slate"] {
+  --primary: #4b5768;
+  --primary-foreground: #f8fafc;
+  --accent: #e8ebef;
+  --accent-foreground: #1e252e;
+  --ring: #4b5768;
+  --info: #505d6e;
+  --info-soft: #e9edf1;
+}
+
+:root[data-accent="forest"] {
+  --primary: #1f6b46;
+  --primary-foreground: #f3fbf6;
+  --accent: #e2f0e8;
+  --accent-foreground: #102e1d;
+  --ring: #1f6b46;
+  --info: #3f6b55;
+  --info-soft: #e4efe9;
+}
+
+:root[data-accent="grape"] {
+  --primary: #63409b;
+  --primary-foreground: #f8f5fd;
+  --accent: #ede6f7;
+  --accent-foreground: #25163a;
+  --ring: #63409b;
+  --info: #5c4a86;
+  --info-soft: #ede8f4;
+}
+
+:root[data-accent="navy"] {
+  --primary: #345a9c;
+  --primary-foreground: #f5f8fd;
+  --accent: #e5ecf7;
+  --accent-foreground: #14223d;
+  --ring: #345a9c;
+  --info: #415b8c;
+  --info-soft: #e8eef6;
+}
+
+:root[data-accent="crimson"] {
+  --primary: #9b3d45;
+  --primary-foreground: #fdf5f5;
+  --accent: #f7e6e7;
+  --accent-foreground: #3b1418;
+  --ring: #9b3d45;
+  --info: #7d4a50;
+  --info-soft: #f3e9ea;
+}
+
+:root[data-accent="gold"] {
+  --primary: #7d5a10;
+  --primary-foreground: #fdf9ef;
+  --accent: #f5eedb;
+  --accent-foreground: #33240a;
+  --ring: #7d5a10;
+  --info: #72582a;
+  --info-soft: #f2ede1;
+}
+
+:root[data-accent="ocean"] {
+  --primary: #1d6472;
+  --primary-foreground: #f2fbfc;
+  --accent: #e0f0f2;
+  --accent-foreground: #0f2c32;
+  --ring: #1d6472;
+  --info: #2f5e68;
+  --info-soft: #e2eef0;
+}
+
+:root[data-accent="wine"] {
+  --primary: #8a3d61;
+  --primary-foreground: #fdf4f8;
+  --accent: #f5e5ee;
+  --accent-foreground: #3a1729;
+  --ring: #8a3d61;
+  --info: #784b60;
+  --info-soft: #f2e8ee;
+}
+
+:root[data-accent="orchid"] {
+  --primary: #8a3f8a;
+  --primary-foreground: #fdf5fd;
+  --accent: #f5e6f5;
+  --accent-foreground: #381638;
+  --ring: #8a3f8a;
+  --info: #774b77;
+  --info-soft: #f1e7f1;
+}
+
 .dark[data-accent="steel"] {
   --primary: #9dbdd8;
   --primary-foreground: #0c1116;
@@ -266,6 +426,166 @@
   --ring: #c3a8cf;
   --info: #b6a4bd;
   --info-soft: #201a24;
+}
+
+.dark[data-accent="teal"] {
+  --primary: #8bcbc9;
+  --primary-foreground: #081514;
+  --accent: #162625;
+  --accent-foreground: #d4e9e7;
+  --ring: #8bcbc9;
+  --info: #94c4c0;
+  --info-soft: #142020;
+}
+
+.dark[data-accent="indigo"] {
+  --primary: #b0b9ea;
+  --primary-foreground: #0b0e20;
+  --accent: #1d2140;
+  --accent-foreground: #e1e5f8;
+  --ring: #b0b9ea;
+  --info: #b0b9df;
+  --info-soft: #181c31;
+}
+
+.dark[data-accent="violet"] {
+  --primary: #c3aee6;
+  --primary-foreground: #110b1c;
+  --accent: #26203a;
+  --accent-foreground: #e8def7;
+  --ring: #c3aee6;
+  --info: #bcaed8;
+  --info-soft: #211b31;
+}
+
+.dark[data-accent="berry"] {
+  --primary: #dea6c8;
+  --primary-foreground: #190b13;
+  --accent: #32202b;
+  --accent-foreground: #f1d9e7;
+  --ring: #dea6c8;
+  --info: #cfa6bc;
+  --info-soft: #281a22;
+}
+
+.dark[data-accent="rose"] {
+  --primary: #e5a7b8;
+  --primary-foreground: #1a0b10;
+  --accent: #332027;
+  --accent-foreground: #f3d9e0;
+  --ring: #e5a7b8;
+  --info: #d4a7b2;
+  --info-soft: #281a1e;
+}
+
+.dark[data-accent="amber"] {
+  --primary: #e0bd7a;
+  --primary-foreground: #191104;
+  --accent: #2e2616;
+  --accent-foreground: #f0e2c4;
+  --ring: #e0bd7a;
+  --info: #cfb888;
+  --info-soft: #241f14;
+}
+
+.dark[data-accent="moss"] {
+  --primary: #bcc98a;
+  --primary-foreground: #101306;
+  --accent: #232816;
+  --accent-foreground: #e1e9c8;
+  --ring: #bcc98a;
+  --info: #b5bf92;
+  --info-soft: #1c2014;
+}
+
+.dark[data-accent="slate"] {
+  --primary: #aebccd;
+  --primary-foreground: #0a0f14;
+  --accent: #1e252d;
+  --accent-foreground: #dbe3ec;
+  --ring: #aebccd;
+  --info: #aab8c6;
+  --info-soft: #181e24;
+}
+
+.dark[data-accent="forest"] {
+  --primary: #35a878;
+  --primary-foreground: #05130d;
+  --accent: #12261d;
+  --accent-foreground: #d3ecdf;
+  --ring: #35a878;
+  --info: #85bfa2;
+  --info-soft: #13211a;
+}
+
+.dark[data-accent="grape"] {
+  --primary: #a077e3;
+  --primary-foreground: #120b1f;
+  --accent: #241a38;
+  --accent-foreground: #e7dbf8;
+  --ring: #a077e3;
+  --info: #b9a4dd;
+  --info-soft: #1e1830;
+}
+
+.dark[data-accent="navy"] {
+  --primary: #5b86d6;
+  --primary-foreground: #060d19;
+  --accent: #162033;
+  --accent-foreground: #d7e2f5;
+  --ring: #5b86d6;
+  --info: #93aede;
+  --info-soft: #161e2d;
+}
+
+.dark[data-accent="crimson"] {
+  --primary: #dd6b6b;
+  --primary-foreground: #1a0707;
+  --accent: #331919;
+  --accent-foreground: #f5d7d7;
+  --ring: #dd6b6b;
+  --info: #d49a9a;
+  --info-soft: #281717;
+}
+
+.dark[data-accent="gold"] {
+  --primary: #d1a04a;
+  --primary-foreground: #171003;
+  --accent: #2c2312;
+  --accent-foreground: #f3e4c4;
+  --ring: #d1a04a;
+  --info: #cdb485;
+  --info-soft: #241d12;
+}
+
+.dark[data-accent="ocean"] {
+  --primary: #3fa6b8;
+  --primary-foreground: #041417;
+  --accent: #12262a;
+  --accent-foreground: #d0ebef;
+  --ring: #3fa6b8;
+  --info: #8cbfc8;
+  --info-soft: #142024;
+}
+
+.dark[data-accent="wine"] {
+  --primary: #cc6f95;
+  --primary-foreground: #1b0811;
+  --accent: #301b25;
+  --accent-foreground: #f2d6e2;
+  --ring: #cc6f95;
+  --info: #cfa3b5;
+  --info-soft: #261820;
+}
+
+.dark[data-accent="orchid"] {
+  --primary: #d078cf;
+  --primary-foreground: #190719;
+  --accent: #2f1b31;
+  --accent-foreground: #f0d6f0;
+  --ring: #d078cf;
+  --info: #cfa6cf;
+  --info-soft: #261826;
 }
 
 @layer base {
@@ -524,9 +844,8 @@
 }
 
 /*
- * AI entry: one accent gradient feeds both the sparkle mask and the label.
- * The highlight is a lightened `--primary`, so it stays visible on light and
- * dark bars. Shared by `.ai-sparkle` and `.ai-label` through the button.
+ * AI entry: one accent gradient feeds the sparkle mark. The highlight is a
+ * lightened `--primary`, so it stays visible on light and dark surfaces.
  */
 .ai-control {
   --ai-gradient: linear-gradient(
@@ -546,13 +865,6 @@
   background-image: var(--ai-gradient);
   -webkit-mask: var(--ai-sparkle-mask) center / contain no-repeat;
   mask: var(--ai-sparkle-mask) center / contain no-repeat;
-}
-
-.ai-label {
-  background-image: var(--ai-gradient);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
 }
 
 .pop-enter {

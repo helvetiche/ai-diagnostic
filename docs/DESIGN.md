@@ -17,8 +17,8 @@ is reserved for real severity, so red keeps its meaning.
    how a reading is interpreted.
 2. **Quiet chrome.** The sidebar and hero summaries recede. Data tables and charts stay
    solid and legible.
-3. **One accent.** Steel is the default. Jade, Clay, and Plum are alternate accents. Status
-   colors never change with the accent.
+3. **One accent.** Steel is the default. Nineteen alternate accents are selectable in Themes.
+   Status colors never change with the accent.
 4. **Thin, not faint.** Hairlines, light numerals, and tight spacing carry the structure.
    Body text still meets AA.
 5. **Glass with a job.** Frosted layers mark chrome, a summary, or a floating control. Never
@@ -58,6 +58,22 @@ Accents:
 | Jade   | `#2f6a52`     | `#8fc9ab`    |
 | Clay   | `#8a4f36`     | `#d9a184`    |
 | Plum   | `#6a4d75`     | `#c3a8cf`    |
+| Teal   | `#1f6b6b`     | `#8bcbc9`    |
+| Indigo | `#47539c`     | `#b0b9ea`    |
+| Violet | `#6c4c9b`     | `#c3aee6`    |
+| Berry  | `#8a3f6f`     | `#dea6c8`    |
+| Rose   | `#96465c`     | `#e5a7b8`    |
+| Amber  | `#8a5a0f`     | `#e0bd7a`    |
+| Moss   | `#55611f`     | `#bcc98a`    |
+| Slate  | `#4b5768`     | `#aebccd`    |
+| Forest | `#1f6b46`     | `#35a878`    |
+| Grape  | `#63409b`     | `#a077e3`    |
+| Navy   | `#345a9c`     | `#5b86d6`    |
+| Crimson| `#9b3d45`     | `#dd6b6b`    |
+| Gold   | `#7d5a10`     | `#d1a04a`    |
+| Ocean  | `#1d6472`     | `#3fa6b8`    |
+| Wine   | `#8a3d61`     | `#cc6f95`    |
+| Orchid | `#8a3f8a`     | `#d078cf`    |
 
 Rules:
 
@@ -65,7 +81,7 @@ Rules:
 - Status colors fill dots, thin bars, and soft backgrounds. Do not flood a screen with them.
 - Each status color has a soft background token for banners.
 - Text on a soft status background uses the matching status text color.
-- Both themes meet WCAG AA. Verify every new pairing, including text over glass.
+- The dark theme meets WCAG AA. Verify every new pairing, including text over glass.
 
 ### Load scale
 
@@ -249,12 +265,20 @@ The page is mostly flat. Depth comes from the glass and one soft shadow.
 
 ## Layout
 
-- A 228px fixed sidebar holds the wordmark, Ask AI, the destinations, and live shell stats. The
-  screen content scrolls in its own column to the right of it.
-- All sidebar text uses the mono stack in uppercase, matching the technical chrome voice. Body
-  copy and headings inside screens stay in Manrope.
-- The shell stats sit in a bordered 2x2 grid in the sidebar footer: CPU and GPU on the first
-  row, memory and network on the second.
+- A 264px fixed sidebar holds the live shell stats and the destinations. The screen content
+  scrolls in its own column to the right of it.
+- The Ask AI search bar sits in Overview under the quick stats. Submitting a question starts a
+  new chat, opens the Ask AI drawer, and sends it; an empty submit opens the drawer on a new
+  chat. There is no wordmark header.
+- All sidebar navigation text uses the mono stack in uppercase, matching the technical chrome
+  voice; the Ask AI input stays sentence case so typed questions read naturally. Body copy
+  and headings inside screens stay in Manrope.
+- The shell stats sit at the top of the sidebar in a bordered 2x2 grid: CPU and GPU on the
+  first row, memory and network on the second.
+- A compact This PC identity block sits at the bottom of the sidebar: laptop model with a
+  laptop icon, then OS and uptime with Windows and clock icons. Uptime carries a 7-segment
+  meter capped at 7 days, turning warning once the limit is reached. The final row shows the
+  WIT-RCS name with an app-window icon and the app version.
 - CPU, GPU, and memory use the segmented load meter with band-colored percentages. Network
   keeps download and upload throughput because it has no utilization figure.
 - Log destinations nest under a collapsible `Logs` group. The group opens by default and
@@ -263,8 +287,8 @@ The page is mostly flat. Depth comes from the glass and one soft shadow.
   tables across the full monitor.
 - The window opens at 1280x800 and is resizable and maximizable, with a 1024x640 minimum.
 - Destinations: Overview, Processes, Services, Connection, Logs (Power logs, Reliability
-  records, Event timeline, Device with problems), Configure. Do not add empty pending
-  screens.
+  records, Event timeline, Device with problems), Configure, Themes. Do not add empty
+  pending screens.
 - Each screen uses one `PageHeader`, then flat sections. The main scroll container resets to
   the top when the destination changes.
 - Overview vitals sit in a transparent 4-column grid with a 1px `border` frame and
@@ -291,7 +315,7 @@ The page is mostly flat. Depth comes from the glass and one soft shadow.
 
 ## Accessibility
 
-- WCAG AA contrast in both themes, including muted text, status text, and text over glass.
+- WCAG AA contrast in the dark theme, including muted text, status text, and text over glass.
 - Every interactive element is keyboard reachable and has a visible focus ring.
 - Escape closes dialogs and popovers and returns focus to the trigger.
 - Desktop hit targets are at least 40px. Touch targets are at least 44px.
@@ -351,11 +375,15 @@ shadcn/ui supplies accessible primitives. It does not supply the look.
 - **Cool graphite:** the previous warm paper base fought the status palette. A cool neutral
   scale reads as a system tool and keeps the accent calm.
 - **Left sidebar:** diagnostics are wide, but the destination set outgrew a 40px rail. A
-  228px sidebar keeps every label visible, gives nested log views room, and recovers the
-  vertical space a second row of chrome would cost. The window opens wider and resizable so
-  the content column can grow to 1440px.
-- **One accent, four themes:** Steel is the default; Jade, Clay, and Plum change the accent
-  only. The neutral scale and status colors stay fixed.
+  264px sidebar keeps every label visible, gives nested log views room, and recovers the
+  vertical space a second row of chrome would cost. The wordmark header was dropped and
+  replaced with an Ask AI input so the top of the rail stays useful. The window opens wider
+  and resizable so the content column can grow to 1440px.
+- **One accent, many themes:** Steel is the default; the alternate accents change the accent
+  only. The neutral scale and status colors stay fixed. Every palette is checked for WCAG AA
+  contrast in the dark theme.
+- **Dark only:** light mode was removed. The app always renders the dark palette; there is no
+  light or system appearance toggle.
 - **Frosted glass, three roles:** the sidebar, hero summaries, and floating layers. Data
   surfaces stay solid so the glass never hurts legibility.
 - **Square edges:** the 16/10/6 radius system read as soft and generic. Zeroing the three
@@ -386,10 +414,10 @@ shadcn/ui supplies accessible primitives. It does not supply the look.
 ## Implementation map
 
 - `src/index.css`: color, glass, type, radius, shadow, canvas, and motion tokens.
-- `src/theme/`: theme modes, four accents, storage, and the boot script in `index.html`.
-- `index.html`: flash-free theme boot before React renders.
-- `src/components/layout/Sidebar.tsx`: fixed glass sidebar, grouped destinations, shell
-  stats.
+- `src/theme/`: twenty accents, dark-only theme, storage, and the boot script in `index.html`.
+- `index.html`: flash-free dark-theme boot before React renders.
+- `src/components/layout/Sidebar.tsx`: fixed glass sidebar, Ask AI input, grouped
+  destinations, shell stats.
 - `src/components/layout/Screen.tsx`: page width and `PageHeader`.
 - `src/components/primitives/`: Button, Panel, Meter, Reading, RollingValue, StatusMark,
   StateView, Disclosure.
@@ -398,7 +426,7 @@ shadcn/ui supplies accessible primitives. It does not supply the look.
 - `src/lib/preloadSettings.ts`: persisted startup-loading choices and their copy.
 - `src/lib/aiChatStore.ts`: persisted conversation tabs, messages, and active tab.
 - `src/lib/loadLevel.ts`: load tone thresholds and classes.
-- `src/screens/`: Overview, Thermals, Power, Processes, Services.
+- `src/screens/`: Overview, Thermals, Power, Processes, Services, Configure, Themes.
 - `src/lib/agent/`: ask AI tool registry, token shaping, prompt, and run loop.
 - `src/lib/agent/actions.ts`: service action proposals, protected list, and state checks.
 - `src/lib/agent/processActions.ts`: process stop proposals, PID checks, and state checks.

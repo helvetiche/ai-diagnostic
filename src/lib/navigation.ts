@@ -4,6 +4,7 @@ import {
   FileTextIcon,
   GaugeIcon,
   GearSixIcon,
+  PaletteIcon,
   PlugsConnectedIcon,
   PowerIcon,
   RowsIcon,
@@ -21,7 +22,8 @@ export type ScreenId =
   | "reliability"
   | "events"
   | "devices"
-  | "configure";
+  | "configure"
+  | "themes";
 
 export type NavChild = {
   id: ScreenId;
@@ -54,4 +56,5 @@ export const NAV_ITEMS: NavItem[] = [
     ],
   },
   { id: "configure", label: "Configure", icon: SlidersIcon },
+  { id: "themes", label: "Themes", icon: PaletteIcon },
 ];

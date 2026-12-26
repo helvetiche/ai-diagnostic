@@ -11,6 +11,7 @@ import {
   PaperPlaneTiltIcon,
   PlusIcon,
   SquaresFourIcon,
+  TrashIcon,
   XIcon,
 } from "@phosphor-icons/react";
 import {
@@ -316,11 +317,26 @@ function useConversationState() {
   }
 
   function newConversation() {
+    const existing = conversations.find(
+      (conversation) => conversation.title === NEW_CONVERSATION_TITLE,
+    );
+    if (existing) {
+      setConversations((prev) => [
+        ...prev.filter((conversation) => conversation.id === existing.id),
+        ...prev.filter((conversation) => conversation.id !== existing.id),
+      ]);
+      setActiveConversationId(existing.id);
+      setError(null);
+      setSaveStatus(null);
+      return existing;
+    }
+
     const conv = makeLocalConversation();
-    setConversations((prev) => [...prev, conv]);
+    setConversations((prev) => [conv, ...prev]);
     setActiveConversationId(conv.id);
     setError(null);
     setSaveStatus(null);
+    return conv;
   }
 
   function deleteConversation(id: string) {
@@ -372,6 +388,7 @@ function useAgentRun({
   setMessages,
   setError,
   setSending,
+  newConversation,
 }: {
   config: AiConfig;
   conversations: AiConversation[];
@@ -383,6 +400,7 @@ function useAgentRun({
   setMessages: MessageSetter;
   setError: NullableStringSetter;
   setSending: BooleanSetter;
+  newConversation: () => AiConversation;
 }) {
   const [query, setQuery] = useState("");
   const [liveSteps, setLiveSteps] = useState<AgentStep[]>([]);
@@ -510,9 +528,12 @@ function useAgentRun({
     }
   }
 
-  async function handleSubmit(event?: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(
+    event?: FormEvent<HTMLFormElement>,
+    options?: { prompt?: string; newChat?: boolean },
+  ) {
     event?.preventDefault();
-    const text = query.trim();
+    const text = (options?.prompt ?? query).trim();
     if (!text || sending || runningRef.current) {
       return;
     }
@@ -527,9 +548,12 @@ function useAgentRun({
     setLiveVersion(0);
     settlePendingAction({ approved: false, reason: "cancelled" });
 
+    const startedConversation = options?.newChat ? newConversation() : null;
+    const targetConversationId = startedConversation?.id ?? getActiveConversationId();
+
     const userMessage: AiMessage = {
       id: `local-${Date.now()}-u`,
-      conversationId: getActiveConversationId() ?? "local",
+      conversationId: targetConversationId ?? "local",
       role: "user",
       content: text,
       model: null,
@@ -538,26 +562,29 @@ function useAgentRun({
     };
     setMessages((prev) => [...prev, userMessage], userMessage.conversationId);
 
-    const history: ChatTurn[] = messages
-      .slice(-20)
-      .filter((message) => message.role === "user" || message.role === "assistant")
-      .map((message) => ({
-        role: message.role as ChatTurn["role"],
-        content:
-          message.role === "assistant"
-            ? stripCitationMarkers(message.content)
-            : message.content,
-      }));
+    const history: ChatTurn[] = options?.newChat
+      ? []
+      : messages
+          .slice(-20)
+          .filter((message) => message.role === "user" || message.role === "assistant")
+          .map((message) => ({
+            role: message.role as ChatTurn["role"],
+            content:
+              message.role === "assistant"
+                ? stripCitationMarkers(message.content)
+                : message.content,
+          }));
 
-    const targetConversationId = getActiveConversationId();
     const requestedModel = activeProvider(config).model;
     const autoApprove = config.autoApprove;
-    const targetConversation = conversations.find(
-      (item) => item.id === targetConversationId,
-    );
+    const targetConversation =
+      startedConversation ??
+      conversations.find((item) => item.id === targetConversationId);
     const needsTitle =
       targetConversation !== undefined && targetConversation.title === NEW_CONVERSATION_TITLE;
-    const firstQuestion = messages.find((message) => message.role === "user")?.content ?? text;
+    const firstQuestion = options?.newChat
+      ? text
+      : (messages.find((message) => message.role === "user")?.content ?? text);
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -715,19 +742,23 @@ function useEscapeDismiss({
   modelOpen,
   tokenOpen,
   sessionsOpen,
+  deleteOpen,
   onClose,
   onCloseModels,
   onCloseTokens,
   onCloseSessions,
+  onCloseDelete,
 }: {
   active: boolean;
   modelOpen: boolean;
   tokenOpen: boolean;
   sessionsOpen: boolean;
+  deleteOpen: boolean;
   onClose: () => void;
   onCloseModels: () => void;
   onCloseTokens: () => void;
   onCloseSessions: () => void;
+  onCloseDelete: () => void;
 }) {
   useEffect(() => {
     if (!active) {
@@ -735,6 +766,10 @@ function useEscapeDismiss({
     }
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") {
+        return;
+      }
+      if (deleteOpen) {
+        onCloseDelete();
         return;
       }
       if (tokenOpen) {
@@ -758,10 +793,12 @@ function useEscapeDismiss({
     modelOpen,
     tokenOpen,
     sessionsOpen,
+    deleteOpen,
     onClose,
     onCloseModels,
     onCloseTokens,
     onCloseSessions,
+    onCloseDelete,
   ]);
 }
 
@@ -791,6 +828,7 @@ function SessionTabs({
   activeId,
   hiddenCount,
   onSelect,
+  onDelete,
   onShowAll,
   onNew,
 }: {
@@ -798,6 +836,7 @@ function SessionTabs({
   activeId: string | null;
   hiddenCount: number;
   onSelect: (id: string) => void;
+  onDelete: (id: string) => void;
   onShowAll: () => void;
   onNew: () => void;
 }) {
@@ -806,13 +845,10 @@ function SessionTabs({
       {conversations.map((conversation) => {
         const isActive = conversation.id === activeId;
         return (
-          <button
+          <div
             key={conversation.id}
-            type="button"
-            onClick={() => onSelect(conversation.id)}
-            aria-current={isActive ? "page" : undefined}
             className={cn(
-              "relative flex h-8 shrink-0 items-center gap-1.5 border px-3 font-mono text-[10px] transition-colors duration-[120ms] ease-soft",
+              "group relative flex h-8 shrink-0 items-center border font-mono text-[10px] transition-colors duration-[120ms] ease-soft",
               isActive
                 ? "border-border border-b-0 bg-surface text-foreground"
                 : "border-transparent text-muted-foreground hover:bg-surface/60 hover:text-foreground",
@@ -821,9 +857,28 @@ function SessionTabs({
             {isActive ? (
               <span aria-hidden="true" className="absolute inset-x-0 top-0 h-px bg-primary" />
             ) : null}
-            <ChatCircleTextIcon size={11} className="shrink-0" aria-hidden="true" />
-            <span className="max-w-[160px] truncate">{conversation.title}</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => onSelect(conversation.id)}
+              aria-current={isActive ? "page" : undefined}
+              className="flex h-full min-w-0 items-center gap-1.5 pr-1 pl-3"
+            >
+              <ChatCircleTextIcon size={11} className="shrink-0" aria-hidden="true" />
+              <span className="max-w-[160px] truncate">{conversation.title}</span>
+            </button>
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                onDelete(conversation.id);
+              }}
+              aria-label={`Delete ${conversation.title}`}
+              title="Delete chat"
+              className="flex h-full w-6 shrink-0 items-center justify-center text-muted-foreground opacity-0 transition-[opacity,color] duration-[120ms] ease-soft hover:text-critical focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none group-hover:opacity-100 group-focus-within:opacity-100"
+            >
+              <TrashIcon size={11} aria-hidden="true" />
+            </button>
+          </div>
         );
       })}
       {hiddenCount > 0 ? (
@@ -845,6 +900,60 @@ function SessionTabs({
       >
         <PlusIcon size={12} weight="bold" aria-hidden="true" />
       </button>
+    </div>
+  );
+}
+
+function DeleteChatDialog({
+  conversation,
+  onCancel,
+  onConfirm,
+}: {
+  conversation: AiConversation;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const titleId = `delete-chat-${conversation.id}`;
+
+  useEffect(() => {
+    // Focus the safe choice, never the delete button.
+    cancelRef.current?.focus();
+  }, [conversation.id]);
+
+  return (
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center bg-background/45 p-4 backdrop-blur-[2px]"
+      onClick={onCancel}
+    >
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        onClick={(event) => event.stopPropagation()}
+        className="w-full max-w-sm border border-border bg-surface p-4 shadow-card"
+      >
+        <h2 id={titleId} className="text-[13px] leading-5 font-medium text-foreground">
+          Delete chat?
+        </h2>
+        <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
+          This chat will be deleted permanently. This cannot be undone.
+        </p>
+        <div className="mt-4 flex justify-end gap-2">
+          <Button
+            ref={cancelRef}
+            type="button"
+            variant="ghost"
+            className="h-8"
+            onClick={onCancel}
+          >
+            Cancel
+          </Button>
+          <Button type="button" variant="danger" className="h-8" onClick={onConfirm}>
+            Yes, delete chat
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -1068,6 +1177,7 @@ function AskAiHeader({
   tokenOpen,
   setTokenOpen,
   onSelect,
+  onDelete,
   onShowAll,
   onSave,
   onNew,
@@ -1082,6 +1192,7 @@ function AskAiHeader({
   tokenOpen: boolean;
   setTokenOpen: Dispatch<SetStateAction<boolean>>;
   onSelect: (id: string) => void;
+  onDelete: (id: string) => void;
   onShowAll: () => void;
   onSave: () => void;
   onNew: () => void;
@@ -1098,6 +1209,7 @@ function AskAiHeader({
         activeId={activeId}
         hiddenCount={hiddenCount}
         onSelect={onSelect}
+        onDelete={onDelete}
         onShowAll={onShowAll}
         onNew={onNew}
       />
@@ -1520,18 +1632,25 @@ export function AskAiDrawer({
   onClose,
   onOpenSettings,
   keyboardActive = true,
+  pendingPrompt = null,
+  onPromptHandled,
+  onSendingChange,
 }: {
   open: boolean;
   screen: string;
   onClose: () => void;
   onOpenSettings: () => void;
   keyboardActive?: boolean;
+  pendingPrompt?: { id: number; text: string | null } | null;
+  onPromptHandled?: () => void;
+  onSendingChange?: (sending: boolean) => void;
 }) {
   const { config, setConfig } = useAiConfig();
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [modelOpen, setModelOpen] = useState(false);
   const [tokenOpen, setTokenOpen] = useState(false);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const conversation = useConversationState();
   const loadEarlierRef = useRef(false);
   const chat = useAgentRun({
@@ -1545,6 +1664,7 @@ export function AskAiDrawer({
     setMessages: conversation.setMessages,
     setError: conversation.setError,
     setSending: conversation.setSending,
+    newConversation: conversation.newConversation,
   });
   const stopRun = chat.stop;
   const setSessionsOpen = conversation.setSessionsOpen;
@@ -1572,8 +1692,32 @@ export function AskAiDrawer({
     if (!open) {
       stopRun();
       setTokenOpen(false);
+      setPendingDeleteId(null);
     }
   }, [open, stopRun]);
+
+  useEffect(() => {
+    onSendingChange?.(conversation.sending);
+  }, [conversation.sending, onSendingChange]);
+
+  useEffect(() => {
+    return () => onSendingChange?.(false);
+  }, [onSendingChange]);
+
+  const handledPromptRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!open || !pendingPrompt || handledPromptRef.current === pendingPrompt.id) {
+      return;
+    }
+    handledPromptRef.current = pendingPrompt.id;
+    if (pendingPrompt.text) {
+      void chat.handleSubmit(undefined, { prompt: pendingPrompt.text, newChat: true });
+    } else {
+      conversation.newConversation();
+    }
+    onPromptHandled?.();
+  }, [open, pendingPrompt, onPromptHandled, chat.handleSubmit, conversation.newConversation]);
 
   useLayoutEffect(() => {
     if (!open) {
@@ -1606,22 +1750,26 @@ export function AskAiDrawer({
 
   const closePanel = useCallback(() => {
     stopRun();
+    setPendingDeleteId(null);
     onClose();
   }, [stopRun, onClose]);
 
   const closeModels = useCallback(() => setModelOpen(false), []);
   const closeSessions = useCallback(() => setSessionsOpen(false), [setSessionsOpen]);
   const closeTokens = useCallback(() => setTokenOpen(false), []);
+  const closeDelete = useCallback(() => setPendingDeleteId(null), []);
 
   useEscapeDismiss({
     active: open && keyboardActive,
     modelOpen,
     tokenOpen,
     sessionsOpen: conversation.sessionsOpen,
+    deleteOpen: pendingDeleteId !== null,
     onClose: closePanel,
     onCloseModels: closeModels,
     onCloseTokens: closeTokens,
     onCloseSessions: closeSessions,
+    onCloseDelete: closeDelete,
   });
   useAutoScroll(listRef, conversation.messages, conversation.sending, chat.liveVersion);
 
@@ -1639,8 +1787,20 @@ export function AskAiDrawer({
     });
   }
 
+  function confirmDeleteConversation(id: string) {
+    if (id === conversation.conversationId) {
+      chat.stop();
+      chat.clearLiveSteps();
+    }
+    conversation.deleteConversation(id);
+    setPendingDeleteId(null);
+  }
+
   const visibleMessages = sliceLastExchanges(conversation.messages, visibleExchanges);
   const hasEarlierMessages = visibleMessages.length < conversation.messages.length;
+  const pendingDeleteConversation = pendingDeleteId
+    ? (conversation.conversations.find((item) => item.id === pendingDeleteId) ?? null)
+    : null;
 
   if (!open) {
     return null;
@@ -1683,6 +1843,10 @@ export function AskAiDrawer({
             chat.stop();
             chat.clearLiveSteps();
             void conversation.activateConversation(id);
+          }}
+          onDelete={(id) => {
+            setTokenOpen(false);
+            setPendingDeleteId(id);
           }}
           onShowAll={() => {
             setTokenOpen(false);
@@ -1738,6 +1902,14 @@ export function AskAiDrawer({
           onSubmit={chat.handleSubmit}
         />
       </dialog>
+
+      {pendingDeleteConversation ? (
+        <DeleteChatDialog
+          conversation={pendingDeleteConversation}
+          onCancel={closeDelete}
+          onConfirm={() => confirmDeleteConversation(pendingDeleteConversation.id)}
+        />
+      ) : null}
 
       <SessionDrawer
         open={conversation.sessionsOpen}
