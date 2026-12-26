@@ -15,6 +15,7 @@
 - <samp>**Logs:** Look through power history, reliability records, a timeline of events, and devices that are reporting problems.</samp>
 - <samp>**Configure:** Adjust power plans, screen brightness, Game Mode, GPU scheduling, Windows Update pauses, startup apps, sleep timers, and Fast Startup.</samp>
 - <samp>**Ask AI:** Ask a question about your PC in everyday words. Every step is shown, and nothing changes on your PC until you approve it.</samp>
+- <samp>**Ask AI commands:** When a task has no built-in control, the AI can write a PowerShell or CMD command that can handle almost anything on your PC. You see the exact command before it runs, risky commands are blocked automatically, and every run is saved to a local log.</samp>
 - <samp>**Themes:** Pick from 20 accent colors in a dark, distraction-free layout.</samp>
 
 <h2><samp>System requirements</samp></h2>
@@ -34,6 +35,12 @@
 <h2><samp>Your privacy</samp></h2>
 
 <samp>Most information stays on your PC. Charts, reports, logs, and audits are read locally. Ask AI works only with the AI provider you choose, sends only the details needed to answer your question, and hides personal identifiers by default. Suggested changes are reviewed before they run, and every action is saved to a local log.</samp>
+
+<h2><samp>License</samp></h2>
+
+<samp>Loupe AI is open source software released under the [MIT License](LICENSE). The source code is available in this repository for anyone to read, use, and improve.</samp>
+
+<samp>Bundled PawnIO sensor modules are distributed under the GNU Lesser General Public License v2.1 or later. See [src-tauri/resources/pawnio/NOTICE.md](src-tauri/resources/pawnio/NOTICE.md) for details.</samp>
 
 ---
 
