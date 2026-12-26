@@ -782,7 +782,7 @@ export function Configure() {
   } = useConfigureState();
 
   useEffect(() => {
-    document.title = "WIT-RCS - Configure";
+    document.title = "Loupe AI - Configure";
   }, []);
 
   if (status === "loading" && plans.length === 0) {

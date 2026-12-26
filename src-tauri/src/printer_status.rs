@@ -1868,7 +1868,7 @@ fn web_agent() -> Result<ureq::Agent, String> {
         .with_no_client_auth();
 
     Ok(ureq::AgentBuilder::new()
-        .user_agent("WIT-RCS printer status probe")
+        .user_agent("Loupe AI printer status probe")
         .timeout_connect(WEB_CONNECT_TIMEOUT)
         .timeout(WEB_TIMEOUT)
         .redirects(3)

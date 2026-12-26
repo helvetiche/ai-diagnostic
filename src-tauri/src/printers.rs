@@ -123,9 +123,9 @@ fn normalize_driver(value: &str) -> Result<String, String> {
 fn install(ip: &str, name: &str, driver: &str) -> Result<PrinterInstall, String> {
     let script = r#"
 $ErrorActionPreference = 'Stop'
-$ip = $env:WIT_RCS_PRINTER_IP
-$queue = $env:WIT_RCS_PRINTER_NAME
-$driver = $env:WIT_RCS_PRINTER_DRIVER
+$ip = $env:LOUPE_AI_PRINTER_IP
+$queue = $env:LOUPE_AI_PRINTER_NAME
+$driver = $env:LOUPE_AI_PRINTER_DRIVER
 $port = "IP_$ip"
 
 if (-not (Get-PrinterDriver -Name $driver -ErrorAction SilentlyContinue)) {
@@ -161,9 +161,9 @@ if ($check.PortName -ne $port) {
     let output = crate::logs::run_powershell_with_env(
         script,
         &[
-            ("WIT_RCS_PRINTER_IP", ip),
-            ("WIT_RCS_PRINTER_NAME", name),
-            ("WIT_RCS_PRINTER_DRIVER", driver),
+            ("LOUPE_AI_PRINTER_IP", ip),
+            ("LOUPE_AI_PRINTER_NAME", name),
+            ("LOUPE_AI_PRINTER_DRIVER", driver),
         ],
     )?;
 

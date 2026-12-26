@@ -181,9 +181,9 @@ function PcIdentity({ resource }: { resource: ResourceSample | null }) {
           />
         </div>
         <div className="flex items-center justify-between gap-3 font-mono text-[9px] text-muted-foreground">
-          <span className="flex min-w-0 items-center gap-1.5" title="WIT-RCS">
+          <span className="flex min-w-0 items-center gap-1.5" title="Loupe AI">
             <AppWindowIcon size={11} className="shrink-0" aria-hidden="true" />
-            <span className="truncate">WIT-RCS</span>
+            <span className="truncate">Loupe AI</span>
           </span>
           <span className="shrink-0 tabular-nums" title={`Version ${appVersion}`}>
             v{appVersion}

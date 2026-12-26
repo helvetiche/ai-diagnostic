@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
-const USER_AGENT: &str = "WIT-RCS/0.1";
+const USER_AGENT: &str = "Loupe AI/0.1";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -188,7 +188,7 @@ fn request_chat(
     let mut request = agent
         .post(&url)
         .set("Content-Type", "application/json")
-        .set("X-Title", "WIT-RCS");
+        .set("X-Title", "Loupe AI");
 
     if let Some(key) = resolve_api_key(&url, api_key) {
         request = request.set("Authorization", &format!("Bearer {key}"));
@@ -319,7 +319,7 @@ pub fn save_markdown(title: String, content: String) -> Result<String, String> {
     let home = std::env::var("USERPROFILE")
         .or_else(|_| std::env::var("HOME"))
         .map_err(|e| e.to_string())?;
-    let directory = std::path::Path::new(&home).join("Documents").join("WIT-RCS");
+    let directory = std::path::Path::new(&home).join("Documents").join("Loupe AI");
     std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
 
     let safe_title: String = title
@@ -333,7 +333,7 @@ pub fn save_markdown(title: String, content: String) -> Result<String, String> {
         })
         .collect();
     let safe_title = if safe_title.is_empty() {
-        "wit-rcs".to_string()
+        "loupe-ai".to_string()
     } else {
         safe_title
     };

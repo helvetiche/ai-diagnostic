@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 const BATTERY_REPORT_SCRIPT: &str = r#"
-$path = Join-Path $env:TEMP ("wit-rcs-battery-" + [guid]::NewGuid().ToString('N') + ".xml")
+$path = Join-Path $env:TEMP ("loupe-ai-battery-" + [guid]::NewGuid().ToString('N') + ".xml")
 try {
   & powercfg.exe /batteryreport /xml /output $path | Out-Null
   if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $path)) {

@@ -1,4 +1,4 @@
-# WIT-RCS design direction
+# Loupe AI design direction
 
 Status: active. Applies to every screen and every component.
 
@@ -278,7 +278,7 @@ The page is mostly flat. Depth comes from the glass and one soft shadow.
 - A compact This PC identity block sits at the bottom of the sidebar: laptop model with a
   laptop icon, then OS and uptime with Windows and clock icons. Uptime carries a 7-segment
   meter capped at 7 days, turning warning once the limit is reached. The final row shows the
-  WIT-RCS name with an app-window icon and the app version.
+  Loupe AI name with an app-window icon and the app version.
 - CPU, GPU, and memory use the segmented load meter with band-colored percentages. Network
   keeps download and upload throughput because it has no utilization figure.
 - Log destinations nest under a collapsible `Logs` group. The group opens by default and

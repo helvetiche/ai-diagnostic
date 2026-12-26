@@ -247,7 +247,7 @@ export async function requestChatReply(
         temperature: sendTemperature ? config.temperature : null,
         maxTokens,
         sessionId: provider.needsSession
-          ? `wit-rcs-${options.sessionId ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`}`
+          ? `loupe-ai-${options.sessionId ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`}`
           : null,
         provider: provider.label,
         tools,
@@ -286,7 +286,7 @@ export async function requestChatReply(
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
-        "X-Title": "WIT-RCS",
+        "X-Title": "Loupe AI",
       },
       body: JSON.stringify({
         model: settings.model,

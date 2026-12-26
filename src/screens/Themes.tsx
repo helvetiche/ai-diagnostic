@@ -239,7 +239,7 @@ function PreviewSection() {
 
 export function Themes() {
   useEffect(() => {
-    document.title = "WIT-RCS - Themes";
+    document.title = "Loupe AI - Themes";
   }, []);
 
   return (

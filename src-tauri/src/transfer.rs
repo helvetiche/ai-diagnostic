@@ -18,7 +18,7 @@ const MAX_SESSION_MINUTES: u32 = 60;
 const MAX_UPLOAD_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_SESSION_UPLOAD_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_HEADER_BYTES: usize = 32 * 1024;
-const FIREWALL_RULE: &str = "WIT-RCS File Transfer";
+const FIREWALL_RULE: &str = "Loupe AI File Transfer";
 
 #[derive(Default)]
 pub struct TransferState {
@@ -239,7 +239,7 @@ fn start(
     });
 
     let handle = match thread::Builder::new()
-        .name("wit-rcs-file-transfer".to_string())
+        .name("loupe-ai-file-transfer".to_string())
         .spawn(move || serve(listener, config))
     {
         Ok(handle) => handle,
@@ -440,7 +440,7 @@ fn transfer_base(app: &AppHandle) -> Result<PathBuf, String> {
     let base = if let Some(home) = std::env::var("USERPROFILE").ok() {
         Path::new(&home)
             .join("Documents")
-            .join("WIT-RCS")
+            .join("Loupe AI")
             .join("Transfer")
     } else {
         app.path()
@@ -531,11 +531,11 @@ fn unique_path(directory: &Path, name: &str) -> PathBuf {
 }
 
 fn is_partial(name: &str) -> bool {
-    name.starts_with(".wit-rcs-") && name.ends_with(".part")
+    name.starts_with(".loupe-ai-") && name.ends_with(".part")
 }
 
 fn copy_into_place(source: &Path, directory: &Path, name: &str) -> io::Result<PathBuf> {
-    let temporary = directory.join(format!(".wit-rcs-{}.part", Uuid::new_v4().simple()));
+    let temporary = directory.join(format!(".loupe-ai-{}.part", Uuid::new_v4().simple()));
 
     if let Err(error) = fs::copy(source, &temporary) {
         let _ = fs::remove_file(&temporary);
@@ -598,17 +598,17 @@ fn add_firewall_rule(port: u16, allowed_ip: Ipv4Addr) -> Result<(), String> {
 
     let script = r#"
 $ErrorActionPreference = 'Stop'
-Get-NetFirewallRule -DisplayName $env:WIT_RCS_RULE -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
-New-NetFirewallRule -DisplayName $env:WIT_RCS_RULE -Direction Inbound -Action Allow -Protocol TCP -LocalPort ([int]$env:WIT_RCS_PORT) -Program $env:WIT_RCS_EXE -RemoteAddress $env:WIT_RCS_DEVICE_IP -Profile Any | Out-Null
+Get-NetFirewallRule -DisplayName $env:LOUPE_AI_RULE -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+New-NetFirewallRule -DisplayName $env:LOUPE_AI_RULE -Direction Inbound -Action Allow -Protocol TCP -LocalPort ([int]$env:LOUPE_AI_PORT) -Program $env:LOUPE_AI_EXE -RemoteAddress $env:LOUPE_AI_DEVICE_IP -Profile Any | Out-Null
 "#;
 
     crate::logs::run_powershell_with_env(
         script,
         &[
-            ("WIT_RCS_RULE", FIREWALL_RULE),
-            ("WIT_RCS_PORT", port.as_str()),
-            ("WIT_RCS_EXE", exe.as_str()),
-            ("WIT_RCS_DEVICE_IP", allowed_ip.as_str()),
+            ("LOUPE_AI_RULE", FIREWALL_RULE),
+            ("LOUPE_AI_PORT", port.as_str()),
+            ("LOUPE_AI_EXE", exe.as_str()),
+            ("LOUPE_AI_DEVICE_IP", allowed_ip.as_str()),
         ],
     )
     .map(|_| ())
@@ -617,10 +617,10 @@ New-NetFirewallRule -DisplayName $env:WIT_RCS_RULE -Direction Inbound -Action Al
 fn remove_firewall_rule() {
     let script = r#"
 $ErrorActionPreference = 'SilentlyContinue'
-Get-NetFirewallRule -DisplayName $env:WIT_RCS_RULE -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+Get-NetFirewallRule -DisplayName $env:LOUPE_AI_RULE -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
 "#;
 
-    let _ = crate::logs::run_powershell_with_env(script, &[("WIT_RCS_RULE", FIREWALL_RULE)]);
+    let _ = crate::logs::run_powershell_with_env(script, &[("LOUPE_AI_RULE", FIREWALL_RULE)]);
 }
 
 fn serve(listener: TcpListener, config: Arc<ServerConfig>) {
@@ -969,7 +969,7 @@ fn receive_upload(
 
     let temporary = config
         .inbox
-        .join(format!(".wit-rcs-{}.part", Uuid::new_v4().simple()));
+        .join(format!(".loupe-ai-{}.part", Uuid::new_v4().simple()));
     let mut file = match OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -1303,7 +1303,7 @@ const PAGE: &str = r#"<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>WIT-RCS transfer</title>
+<title>Loupe AI transfer</title>
 <style>
   :root {
     color-scheme: light dark;
@@ -1380,7 +1380,7 @@ const PAGE: &str = r#"<!doctype html>
 <body>
 <main>
   <header>
-    <p class="eyebrow">WIT-RCS</p>
+    <p class="eyebrow">Loupe AI</p>
     <h1>File transfer</h1>
     <p class="meta">Connected to <strong>__HOST__</strong> · ends in <span id="countdown">--:--</span></p>
   </header>

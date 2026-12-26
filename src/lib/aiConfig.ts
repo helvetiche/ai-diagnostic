@@ -57,9 +57,9 @@ export type AiProvider = {
   note: string;
 };
 
-const STORAGE_KEY = "wit-rcs.ai.config.v1";
-const LEGACY_STORAGE_KEY = "wit-rcs.openrouter.config.v1";
-const CHANGE_EVENT = "wit-rcs:ai-config";
+const STORAGE_KEY = "loupe-ai.ai.config.v1";
+const LEGACY_STORAGE_KEY = "loupe-ai.openrouter.config.v1";
+const CHANGE_EVENT = "loupe-ai:ai-config";
 
 export const AI_PROVIDER_ORDER: AiProviderId[] = ["openrouter", "opencode", "opencode-go"];
 

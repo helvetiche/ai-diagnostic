@@ -1845,6 +1845,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "loupe-ai"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "libc",
+ "nvml-wrapper",
+ "png",
+ "regex",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sysinfo",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "ureq",
+ "uuid",
+ "windows",
+ "winreg",
+ "wmi",
+]
+
+[[package]]
 name = "markup5ever"
 version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4512,30 +4536,6 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
-
-[[package]]
-name = "wit-rcs"
-version = "0.1.0"
-dependencies = [
- "base64 0.23.1",
- "libc",
- "nvml-wrapper",
- "png",
- "regex",
- "rusqlite",
- "rustls",
- "serde",
- "serde_json",
- "sysinfo",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "ureq",
- "uuid",
- "windows",
- "winreg",
- "wmi",
-]
 
 [[package]]
 name = "wmi"

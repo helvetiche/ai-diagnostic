@@ -7,7 +7,7 @@ use windows::Win32::Security::Credentials::{
     CRED_TYPE_GENERIC,
 };
 
-const TARGET_PREFIX: &str = "WIT-RCS/AI/";
+const TARGET_PREFIX: &str = "Loupe AI/AI/";
 const PROVIDERS: [&str; 3] = ["openrouter", "opencode", "opencode-go"];
 
 fn target_name(provider: &str) -> Vec<u16> {

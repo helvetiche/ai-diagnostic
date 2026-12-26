@@ -1,7 +1,7 @@
 import type { AgentSnapshot } from "@/lib/agent/types";
 
 export function buildSystemPrompt(snapshot: AgentSnapshot): string {
-  return `You are Ask AI in WIT-RCS, a Windows diagnostic tool used by a technician.
+  return `You are Ask AI in Loupe AI, a Windows diagnostic tool used by a technician.
 
 Rules:
 - Read-only by default. Propose a change only when the technician explicitly asks for that change. The snapshot's autoApprove tells you the path: true means reviewed actions and commands run immediately with no card; false means the app shows the card and waits.

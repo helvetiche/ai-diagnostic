@@ -15,7 +15,8 @@ const PROTECTED_PROCESS_NAMES = new Set([
   "msmpeng.exe",
   "nissrv.exe",
   "mpdefendercoreservice.exe",
-  "wit-rcs.exe",
+  "loupe-ai.exe",
+  "loupe ai.exe",
 ]);
 
 export function isProtectedProcess(name: string | null | undefined): boolean {

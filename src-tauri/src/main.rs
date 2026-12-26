@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    wit_rcs_lib::run()
+    loupe_ai_lib::run()
 }

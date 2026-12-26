@@ -1,4 +1,4 @@
-# Windows Internal Troubleshooter (WIT-RCS) — Brainstorm
+# Loupe AI — Brainstorm
 
 Diagnostic toolkit for service desk / tech support: figure out what's wrong with an
 employee's PC fast, explain it in plain language, and fix it safely.

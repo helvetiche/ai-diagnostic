@@ -74,7 +74,7 @@ fn collect(paths: Vec<String>) -> Result<Vec<SignatureResult>, String> {
         .map(|value| value.as_nanos())
         .unwrap_or(0);
     let file = std::env::temp_dir().join(format!(
-        "wit-rcs-signatures-{}-{stamp}.json",
+        "loupe-ai-signatures-{}-{stamp}.json",
         std::process::id()
     ));
 

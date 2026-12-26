@@ -1552,7 +1552,7 @@ export function Services() {
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    document.title = "WIT-RCS - Services";
+    document.title = "Loupe AI - Services";
   }, []);
 
   useEffect(() => {

@@ -31,7 +31,7 @@ export const PRELOAD_TASK_OPTIONS: PreloadTaskOption[] = [
 
 export type PreloadSettings = Record<PreloadTaskId, boolean>;
 
-const STORAGE_KEY = "wit-rcs.preload";
+const STORAGE_KEY = "loupe-ai.preload";
 
 export const DEFAULT_PRELOAD_SETTINGS: PreloadSettings = {
   printers: true,

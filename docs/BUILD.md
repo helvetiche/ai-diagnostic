@@ -1,4 +1,4 @@
-# WIT-RCS build plan
+# Loupe AI build plan
 
 Status: draft. This file is the working contract for what gets built, in what
 order. Update it before starting a new screen. Nothing here overrides
@@ -152,7 +152,7 @@ with four internal tabs.
 
 ## PawnIO installation and packaging
 
-Current state: WIT-RCS bundles the signed LGPL sensor modules, but not the PawnIO
+Current state: Loupe AI bundles the signed LGPL sensor modules, but not the PawnIO
 driver. Users install the driver separately. The in-app Sensor access panel
 shows whether it is installed and keeps the official link copyable. "Check again"
 re-detects sensors without restarting.
@@ -168,7 +168,7 @@ Do not install a kernel driver silently on first app launch.
 
 - Internal or fleet builds: default the checkbox to checked.
 - Public builds: default it to unchecked, with a clear explanation.
-- If the user skips it, or the driver install fails, WIT-RCS still installs.
+- If the user skips it, or the driver install fails, Loupe AI still installs.
   CPU temperature stays unavailable when ACPI cannot provide a zone.
 - Keep the in-app install and recheck path so users can add it later.
 
@@ -185,7 +185,7 @@ Do not install a kernel driver silently on first app launch.
 - Treat exit code 0 as success. Handle 3010 as installed with restart required
   if the pinned installer uses it. Any other code should leave the app installed
   and show the manual download link.
-- Do not remove PawnIO when WIT-RCS is uninstalled. It is a shared driver and
+- Do not remove PawnIO when Loupe AI is uninstalled. It is a shared driver and
   other tools may use it.
 
 ### Technical route
@@ -206,7 +206,7 @@ should use the same verified installer or open the official download page.
 PawnIO is GPL-2.0-or-later with a special exception. The sensor modules are
 LGPL-2.1-or-later. Redistributing the official installer brings GPL obligations,
 including license and source availability. Confirm redistribution with the
-PawnIO author if WIT-RCS is proprietary or commercial. The current
+PawnIO author if Loupe AI is proprietary or commercial. The current
 `src-tauri/resources/pawnio/NOTICE.md` covers the modules only; add a driver
 notice and the GPL text when the driver installer is packaged.
 
@@ -216,13 +216,13 @@ auto-update the driver without asking.
 
 ### Acceptance checks
 
-- Clean VM without PawnIO: skipping the checkbox installs WIT-RCS; CPU shows
+- Clean VM without PawnIO: skipping the checkbox installs Loupe AI; CPU shows
   unavailable when there is no ACPI zone.
 - Clean VM without PawnIO: checking the box installs the driver and the first
   sample uses Intel MSR or AMD SMN.
 - Existing PawnIO install is detected and not downgraded.
-- Installer failure still leaves a working WIT-RCS install with a download link.
-- Uninstalling WIT-RCS leaves PawnIO installed.
+- Installer failure still leaves a working Loupe AI install with a download link.
+- Uninstalling Loupe AI leaves PawnIO installed.
 - The driver notice, GPL text, and source link ship with the installer.
 
 ### 9. Configure
@@ -274,7 +274,7 @@ Device catalog plus phone file transfer.
   firewall rule is scoped to that remote address. A different phone cannot use
   the session even if it learns the URL.
 - The session has an inbox (phone to PC) and an outbox (PC to phone). Files land
-  under `Documents\WIT-RCS\Transfer\session-*`. The page never lists anything
+  under `Documents\Loupe AI\Transfer\session-*`. The page never lists anything
   outside those folders, never serves arbitrary paths, and never auto-opens a
   received file.
 - Caps: 512 MB per upload and 2 GB per session. Plain HTTP is limited to the
@@ -386,7 +386,7 @@ approved by the technician. Full design in [AI-AGENT.md](AI-AGENT.md), Actions.
 - Deny, a 2 minute timeout, closing the panel, or changing conversation cancels
   the proposal and changes nothing. The model is told.
 - Every decision, refusal, and result appends one JSON object to
-  `%LOCALAPPDATA%\WIT-RCS\actions.jsonl`.
+  `%LOCALAPPDATA%\Loupe AI\actions.jsonl`.
 - Limits: 3 action tool calls per run, 180 s per action tool, 120 s per
   confirmation.
 - No PC restart, shutdown, or driver install. Registry writes need the explicit
@@ -425,7 +425,7 @@ With auto mode on, a reviewed command runs directly.
   the output, and kills the process tree on timeout.
 - The digest sent to the model is truncated and redacted. The full shaped output
   stays local in `read_evidence`. Every blocked, denied, cancelled, failed, and
-  completed command appends to `%LOCALAPPDATA%\WIT-RCS\actions.jsonl`.
+  completed command appends to `%LOCALAPPDATA%\Loupe AI\actions.jsonl`.
 - A command already sent to Windows is not rolled back by Stop or by closing the
   panel. The result is not retried automatically.
 

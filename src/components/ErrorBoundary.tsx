@@ -12,7 +12,7 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error("WIT-RCS UI error", error, info.componentStack);
+    console.error("Loupe AI UI error", error, info.componentStack);
   }
 
   render() {

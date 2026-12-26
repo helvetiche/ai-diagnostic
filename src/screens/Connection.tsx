@@ -5,7 +5,7 @@ import { Screen } from "@/components/layout/Screen";
 
 export function Connection() {
   useEffect(() => {
-    document.title = "WIT-RCS - Connection";
+    document.title = "Loupe AI - Connection";
   }, []);
 
   return (

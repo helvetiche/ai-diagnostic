@@ -1,6 +1,6 @@
 import type { AgentStep, AiConversation, AiMessage } from "@/types/aiChat";
 
-const STORAGE_KEY = "wit-rcs.ai.chat.v1";
+const STORAGE_KEY = "loupe-ai.ai.chat.v1";
 const SNAPSHOT_VERSION = 1;
 const MAX_CONVERSATIONS = 50;
 const MAX_MESSAGES_PER_CONVERSATION = 200;

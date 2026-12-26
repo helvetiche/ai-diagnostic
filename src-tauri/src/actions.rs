@@ -21,7 +21,7 @@ fn append(record: Value) -> Result<(), String> {
         })
         .map_err(|_| "Could not resolve LOCALAPPDATA.".to_string())?;
 
-    let directory = PathBuf::from(base).join("WIT-RCS");
+    let directory = PathBuf::from(base).join("Loupe AI");
     std::fs::create_dir_all(&directory)
         .map_err(|error| format!("Could not create the action log folder: {error}"))?;
 

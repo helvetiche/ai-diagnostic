@@ -1,4 +1,4 @@
-# Windows Internal Troubleshooter (WIT-RCS)
+# Loupe AI
 
 Design direction: [docs/DESIGN.md](docs/DESIGN.md)
 

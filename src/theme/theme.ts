@@ -24,7 +24,7 @@ export type ThemeSettings = {
   accent: AccentId;
 };
 
-export const THEME_STORAGE_KEY = "wit-rcs.theme";
+export const THEME_STORAGE_KEY = "loupe-ai.theme";
 
 export const ACCENTS: {
   id: AccentId;

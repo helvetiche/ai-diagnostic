@@ -257,7 +257,7 @@ function ActiveSessionPanel({
 
       {snapshot.firewallWarning ? (
         <p className="text-[10px] leading-4 text-warning" title={snapshot.firewallWarning}>
-          The firewall rule was not added. If the phone cannot connect, allow WIT-RCS through
+          The firewall rule was not added. If the phone cannot connect, allow Loupe AI through
           Windows Firewall.
         </p>
       ) : null}

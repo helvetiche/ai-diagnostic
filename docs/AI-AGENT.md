@@ -281,7 +281,7 @@ Limits:
 - One action per proposal. No chaining behind one decision and no background
   jobs.
 - Every decision, refusal, and execution writes one JSON object to
-  `%LOCALAPPDATA%\WIT-RCS\actions.jsonl`: timestamp, run id, whether auto mode
+  `%LOCALAPPDATA%\Loupe AI\actions.jsonl`: timestamp, run id, whether auto mode
   was on, proposal when one existed, decision, state before and after, result,
   error.
 - The log is local. A log write failure is reported in the result but does not
@@ -611,7 +611,7 @@ the trust status. There is no reputation lookup.
 - AI settings carries the Auto mode and Registry changes switches. Registry
   changes is off by default and uses a critical warning when on.
 - Conversations, messages, titles, and the active tab persist in WebView storage
-  (`wit-rcs.ai.chat.v1`). Pending runs and approvals do not survive a restart.
+  (`loupe-ai.ai.chat.v1`). Pending runs and approvals do not survive a restart.
 - Trace block sits above the answer. It expands while running and collapses to
   "6 steps · 3.2 s" when done. The technician can reopen it.
 - The drawer renders the latest five exchanges. Older messages load in pages
@@ -655,7 +655,7 @@ exports. The AI panel is the exception, so it says so in place.
 - Native provider requests carry the key through Rust. OpenRouter uses fetch.
 - Conversation and trace remain local.
 - Action decisions and results append to
-  `%LOCALAPPDATA%\WIT-RCS\actions.jsonl` on this PC. The log is not sent to the
+  `%LOCALAPPDATA%\Loupe AI\actions.jsonl` on this PC. The log is not sent to the
   provider.
 - Generated command output is read locally. A redacted, truncated digest is
   sent back to the provider so the model can interpret the result. The full

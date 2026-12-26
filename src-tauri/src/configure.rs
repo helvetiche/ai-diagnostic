@@ -537,10 +537,10 @@ foreach ($source in $sources) {
     }
 }
 
-# Disabled registry items (backed up by WIT-RCS)
+# Disabled registry items (backed up by Loupe AI)
 $backupSources = @(
-    @{ Path = 'HKCU:\Software\WIT-RCS\DisabledStartup'; Scope = 'User' },
-    @{ Path = 'HKLM:\Software\WIT-RCS\DisabledStartup'; Scope = 'Machine' }
+    @{ Path = 'HKCU:\Software\Loupe AI\DisabledStartup'; Scope = 'User' },
+    @{ Path = 'HKLM:\Software\Loupe AI\DisabledStartup'; Scope = 'Machine' }
 )
 foreach ($source in $backupSources) {
     if (-not (Test-Path $source.Path)) { continue }
@@ -692,7 +692,7 @@ pub async fn disable_startup_app(scope: String, name: String) -> Result<(), Stri
 
         // Back up the value so it can be restored later.
         let backup_key = RegKey::predef(hive)
-            .create_subkey(r"Software\WIT-RCS\DisabledStartup")
+            .create_subkey(r"Software\Loupe AI\DisabledStartup")
             .map(|(key, _)| key)
             .map_err(|error| format!("Windows could not create the backup key: {error}"))?;
         backup_key
@@ -732,7 +732,7 @@ pub async fn enable_startup_app(scope: String, name: String, command: String) ->
 
         // Prefer the backed-up command if present.
         let backup_value: Result<String, _> = RegKey::predef(hive)
-            .open_subkey(r"Software\WIT-RCS\DisabledStartup")
+            .open_subkey(r"Software\Loupe AI\DisabledStartup")
             .and_then(|key| key.get_value(&name));
         let value_to_set = backup_value.unwrap_or(command);
 
@@ -741,7 +741,7 @@ pub async fn enable_startup_app(scope: String, name: String, command: String) ->
             .map_err(|error| format!("Windows could not enable {name}: {error}"))?;
 
         // Remove the backup entry.
-        if let Ok(backup_key) = RegKey::predef(hive).open_subkey_with_flags(r"Software\WIT-RCS\DisabledStartup", KEY_WRITE) {
+        if let Ok(backup_key) = RegKey::predef(hive).open_subkey_with_flags(r"Software\Loupe AI\DisabledStartup", KEY_WRITE) {
             let _ = backup_key.delete_value(&name);
         }
 

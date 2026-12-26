@@ -98,7 +98,7 @@ never generated or summarized. Completed steps collapse but stay available.
 - After an action, the app re-reads the target and reports the verified state
   or the error. A failed re-read is logged too.
 - Every action decision, refusal, and result is written to a local
-  `%LOCALAPPDATA%\WIT-RCS\actions.jsonl` log.
+  `%LOCALAPPDATA%\Loupe AI\actions.jsonl` log.
 - The panel names the provider and says the question and probe data are sent.
 - Demo data is labeled as demo data wherever it appears.
 - PC restart, shutdown, driver install, and protected Windows deletion stay out
